@@ -1681,59 +1681,81 @@ async def scam_plain_username(m: Message):
 
 
 @dp.message(F.new_chat_members)
-async def scam_new_members_monitor(m: Message):
-    # Проверяем только новых участников относительно одобренных профилей базы.
-    if not m.new_chat_members or m.chat.type not in ("group","supergroup"):
-        return
-    admins=await db.scam_admin_ids()
-    if not admins:
+async def chat_clone_monitor(m: Message):
+    # Сравниваем только участников, ранее замеченных в этом же подключённом чате.
+    if not m.new_chat_members or m.chat.type not in ("group", "supergroup"):
         return
     async with db.pool.acquire() as conn:
-        records=await conn.fetch("SELECT id,target_username FROM scam_records WHERE target_username IS NOT NULL")
-    if not records:
-        return
+        connected = await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM channels WHERE chat_id=$1 AND active=TRUE)",
+            m.chat.id
+        )
+        if not connected:
+            return
+
     import difflib
     for member in m.new_chat_members:
-        username=(member.username or "").strip().lower()
-        if len(username)<5:
+        username = (member.username or "").strip().lstrip("@").lower()
+        if not username:
             continue
-        matches=[]
-        for rec in records:
-            known=(rec["target_username"] or "").strip().lower()
+        async with db.pool.acquire() as conn:
+            known_members = await conn.fetch(
+                """SELECT user_id, username, first_name
+                   FROM chat_seen_members
+                   WHERE chat_id=$1 AND user_id<>$2 AND username IS NOT NULL
+                     AND username<>''""",
+                m.chat.id, member.id
+            )
+        matches = []
+        for known_member in known_members:
+            known = (known_member["username"] or "").strip().lstrip("@").lower()
             if not known:
                 continue
-            ratio=difflib.SequenceMatcher(None,username,known).ratio()
-            # Для коротких username одна заменённая буква даёт сходство ниже 90%.
-            # Такие пары показываем как сигнал для ручной проверки, а не как доказательство.
+            ratio = difflib.SequenceMatcher(None, username, known).ratio()
             near_match = (
                 min(len(username), len(known)) >= 6
                 and abs(len(username) - len(known)) <= 1
                 and ratio >= 0.85
             )
             if username == known or ratio >= 0.90 or near_match:
-                matches.append((rec["id"],known,ratio))
+                matches.append((known_member, ratio))
+        # Сохраняем нового участника независимо от того, найдено сходство или нет.
+        async with db.pool.acquire() as conn:
+            await conn.execute(
+                """INSERT INTO chat_seen_members(chat_id,user_id,username,first_name)
+                   VALUES($1,$2,$3,$4)
+                   ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                     username=EXCLUDED.username, first_name=EXCLUDED.first_name,
+                     last_seen_at=now()""",
+                m.chat.id, member.id, username, member.first_name
+            )
         if not matches:
             continue
-        matches.sort(key=lambda x:(x[2],x[0]),reverse=True)
-        record_id,known,ratio=matches[0]
+        matches.sort(key=lambda item: item[1], reverse=True)
+        known_member, ratio = matches[0]
         async with db.pool.acquire() as conn:
-            inserted=await conn.fetchval("""INSERT INTO scam_chat_alerts(chat_id,user_id,record_id)
-                VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING user_id""",m.chat.id,member.id,record_id)
+            inserted = await conn.fetchval(
+                """INSERT INTO chat_clone_alerts(chat_id,new_user_id,similar_user_id)
+                   VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING new_user_id""",
+                m.chat.id, member.id, known_member["user_id"]
+            )
         if not inserted:
             continue
-        mentions=" ".join(f'<a href="tg://user?id={uid}">администратор</a>' for uid in admins)
-        member_name=html.escape(member.full_name or "пользователь")
-        member_link=f'<a href="tg://user?id={member.id}">{member_name}</a>'
-        similarity="точное совпадение username" if username==known else f"похожий username ({round(ratio*100)}%)"
+        new_name = html.escape(member.full_name or "Новый участник")
+        known_name = html.escape(known_member["first_name"] or known_member["username"])
+        new_link = f'<a href="tg://user?id={member.id}">{new_name}</a>'
+        known_link = f'<a href="tg://user?id={known_member["user_id"]}">{known_name}</a>'
+        similarity = "точное совпадение username" if username == (known_member["username"] or "").lower() else f"сходство username: {round(ratio * 100, 1)}%"
         try:
             await m.answer(
-                "⚠️ <b>UTRONIX SCAM BASE — возможное совпадение</b>\n"
-                f"Новый участник: {member_link} (@{html.escape(username)})\n"
-                f"Профиль в базе: <code>@{html.escape(known)}</code> · запись #{record_id}\n"
-                f"Причина: {similarity}. Это сигнал для ручной проверки, а не подтверждение, что аккаунты принадлежат одному человеку.\n"
-                f"{mentions}",disable_web_page_preview=True)
+                "⚠️ <b>Обнаружен возможный клон аккаунта</b>\n"
+                f"Новый участник: {new_link} (@{html.escape(username)})\n"
+                f"Похож на участника чата: {known_link} (@{html.escape(known_member['username'])})\n"
+                f"{similarity}. Это автоматический сигнал для проверки, а не доказательство связи аккаунтов.",
+                disable_web_page_preview=True
+            )
         except Exception:
-            log.exception("Could not post SCAM BASE group alert in chat %s",m.chat.id)
+            log.exception("Could not post clone alert in chat %s", m.chat.id)
 
 @dp.message(F.text.in_({
     '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль', '🛡 SCAM BASE',

@@ -1,5 +1,5 @@
 import asyncio, logging, os, html, secrets, urllib.request, urllib.parse, json, io, re
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from openpyxl import Workbook
 from aiogram.types import BufferedInputFile
 from datetime import datetime, timedelta, timezone

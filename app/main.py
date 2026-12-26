@@ -52,7 +52,7 @@ async def show_paywall(message: Message):
     if float(price or 0) <= 0:
         await message.answer('Доступ пока не настроен. Администратор должен установить цену через /setprice.')
         return
-    await message.answer(f'<b>Доступ к Bel Orders Broadcast</b>\\nЦена: <b>{price} TON</b> — один раз, навсегда.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+    await message.answer(f'<b>Доступ к Bel Orders Broadcast</b>\nЦена: <b>{price} TON</b> — один раз, навсегда.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')],
         [InlineKeyboardButton(text='🔄 Проверить оплату', callback_data='check_payment')]
     ]))
@@ -136,7 +136,7 @@ async def pay_access(c: CallbackQuery):
     amount = ton_nano(price)
     await db.create_invoice(c.from_user.id, amount, code)
     url = 'https://app.tonkeeper.com/transfer/' + TON_WALLET + '?' + urllib.parse.urlencode({'amount': str(amount), 'text': code})
-    await c.message.answer(f'<b>Счёт создан</b>\\nСумма: {price} TON\\nКомментарий обязателен: <code>{code}</code>', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть Tonkeeper', url=url)], [InlineKeyboardButton(text='Проверить оплату', callback_data='check_payment')]]))
+    await c.message.answer(f'<b>Счёт создан</b>\nСумма: {price} TON\nКомментарий обязателен: <code>{code}</code>', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть Tonkeeper', url=url)], [InlineKeyboardButton(text='Проверить оплату', callback_data='check_payment')]]))
     await c.answer()
 
 @dp.callback_query(F.data == 'check_payment')
@@ -225,7 +225,7 @@ async def newcamp(c: CallbackQuery, state: FSMContext):
         if float(price or 0) <= 0:
             await c.message.answer('Создание рассылок платное. Администратор ещё не установил цену доступа.')
         else:
-            await c.message.answer(f'<b>Для создания рассылок нужен пожизненный доступ.</b>\\nЦена: <b>{price} TON</b>.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')]]))
+            await c.message.answer(f'<b>Для создания рассылок нужен пожизненный доступ.</b>\nЦена: <b>{price} TON</b>.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')]]))
         return await c.answer()
     async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
     if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return

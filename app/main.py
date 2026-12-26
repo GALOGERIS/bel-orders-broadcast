@@ -44,10 +44,8 @@ async def guard(message: Message) -> bool:
     if await db.claim_first_admin(uid):
         await message.answer('Вы назначены владельцем бота. Доступ администратора закреплён за вашим Telegram ID.')
         return True
-    if await db.has_access(uid): return True
     await db.register_user(uid, message.from_user.username, message.from_user.first_name)
-    await show_paywall(message)
-    return False
+    return True
 
 async def show_paywall(message: Message):
     price = await db.setting('access_price_ton', '0')
@@ -131,6 +129,7 @@ async def start(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == 'pay_access')
 async def pay_access(c: CallbackQuery):
+    await db.register_user(c.from_user.id, c.from_user.username, c.from_user.first_name)
     price = await db.setting('access_price_ton', '0')
     if float(price or 0) <= 0: await c.answer('Цена доступа ещё не установлена', show_alert=True); return
     code = 'BOB-' + str(c.from_user.id) + '-' + secrets.token_hex(6).upper()
@@ -182,7 +181,6 @@ async def cancel(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == 'help')
 async def cb_help(c: CallbackQuery):
-    if not await db.has_access(c.from_user.id): return await c.answer('Сначала оплатите доступ через /start', show_alert=True)
     await c.message.answer('Добавьте бота администратором в нужный канал. Затем подключите канал через меню. Для рассылки отправьте боту сообщение, которое нужно опубликовать.')
     await c.answer()
 
@@ -215,7 +213,6 @@ async def addch_input(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == 'channels')
 async def channels(c: CallbackQuery):
-    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     async with db.pool.acquire() as conn: rows = await conn.fetch('SELECT chat_id,title,username FROM channels WHERE active=TRUE ORDER BY title')
     if not rows: text='Пока нет подключённых каналов.'
     else: text='<b>Подключённые каналы</b>\n'+'\n'.join(f'• {r["title"]} ({"@"+r["username"] if r["username"] else r["chat_id"]})' for r in rows)
@@ -223,7 +220,13 @@ async def channels(c: CallbackQuery):
 
 @dp.callback_query(F.data == 'newcamp')
 async def newcamp(c: CallbackQuery, state: FSMContext):
-    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id):
+        price = await db.setting('access_price_ton', '0')
+        if float(price or 0) <= 0:
+            await c.message.answer('Создание рассылок платное. Администратор ещё не установил цену доступа.')
+        else:
+            await c.message.answer(f'<b>Для создания рассылок нужен пожизненный доступ.</b>\\nЦена: <b>{price} TON</b>.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')]]))
+        return await c.answer()
     async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
     if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return
     await state.set_state(Flow.campaign_content)
@@ -291,7 +294,6 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data == 'campaigns')
 async def campaigns(c: CallbackQuery):
-    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     async with db.pool.acquire() as conn: rows=await conn.fetch('SELECT id,title,status,repeats_per_hour,duration_days,next_run_at FROM campaigns WHERE ($1::boolean OR owner_user_id=$2) ORDER BY id DESC LIMIT 20', await db.is_admin(c.from_user.id), c.from_user.id)
     if not rows: await c.message.answer('Кампаний пока нет.')
     for r in rows:
@@ -301,7 +303,6 @@ async def campaigns(c: CallbackQuery):
 
 @dp.callback_query(F.data.startswith('toggle:'))
 async def toggle(c: CallbackQuery):
-    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     cid=int(c.data.split(':')[1])
     async with db.pool.acquire() as conn:
         status=await conn.fetchval('SELECT status FROM campaigns WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)',cid,await db.is_admin(c.from_user.id),c.from_user.id)
@@ -312,7 +313,6 @@ async def toggle(c: CallbackQuery):
 
 @dp.callback_query(F.data.startswith('stop:'))
 async def stop(c: CallbackQuery):
-    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     cid=int(c.data.split(':')[1])
     async with db.pool.acquire() as conn: await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
     await c.answer('Кампания завершена'); await c.message.edit_reply_markup(reply_markup=None)

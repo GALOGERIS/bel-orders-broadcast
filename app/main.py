@@ -65,7 +65,7 @@ async def show_paywall(message: Message):
     if float(price or 0) <= 0:
         await message.answer('Доступ пока не настроен. Администратор должен установить цену через /setprice.')
         return
-    await message.answer(f'<tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> <b>Доступ к UTRONIX PULSE</b>\nЦена: <b>{price} <tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> TON</b> — один раз, навсегда.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+    await message.answer(f'<tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> <b>Доступ к UTRONIX PULSE</b>\nЦена: <b>{price} <tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> TON</b> — один раз, навсегда.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')],
         [InlineKeyboardButton(text='🔄 Проверить оплату', callback_data='check_payment')]
     ]))
@@ -137,7 +137,7 @@ async def payment_watcher():
                         if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
                             if await db.mark_invoice_paid(invoice['id'], tx_hash, tx_lt):
                                 await db.log_event(None, 'ton_payment_confirmed', 'invoice', str(invoice['id']), {'user_id': invoice['user_id'], 'tx_hash': tx_hash})
-                                try: await bot.send_message(invoice['user_id'], '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
+                                try: await bot.send_message(invoice['user_id'], '<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
                                 except Exception: log.exception('paid notification failed')
                         if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
                             break
@@ -178,7 +178,7 @@ async def main_kb(user_id: int | None = None):
 async def start(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear()
-    await m.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>UTRONIX PULSE</b>\n\nДобро пожаловать! Главные разделы теперь всегда доступны в нижней панели Telegram. Нажмите нужную кнопку, чтобы открыть раздел.\n\n<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> Управление публикациями во всех подключённых Telegram-каналах.\n<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> Чтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await persistent_kb(m.from_user.id))
+    await m.answer('<tg-emoji emoji-id="6210520695676346836">✈️</tg-emoji> <b>UTRONIX PULSE</b>\n\nДобро пожаловать! Главные разделы теперь всегда доступны в нижней панели Telegram. Нажмите нужную кнопку, чтобы открыть раздел.\n\n<tg-emoji emoji-id="6210520695676346836">✈️</tg-emoji> Управление публикациями во всех подключённых Telegram-каналах.\n<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Чтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await persistent_kb(m.from_user.id))
     await m.answer('Откройте нужный раздел:', reply_markup=await main_kb(m.from_user.id))
 
 @dp.callback_query(F.data == 'pay_access')
@@ -190,7 +190,7 @@ async def pay_access(c: CallbackQuery):
     amount = ton_nano(price)
     await db.create_invoice(c.from_user.id, amount, code)
     url = 'https://app.tonkeeper.com/transfer/' + TON_WALLET + '?' + urllib.parse.urlencode({'amount': str(amount), 'text': code})
-    await c.message.answer(f'<tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> <b>Счёт создан</b>\nСумма: {price} <tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> TON\nКомментарий обязателен: <code>{code}</code>', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть Tonkeeper', url=url)], [InlineKeyboardButton(text='Проверить оплату', callback_data='check_payment')]]))
+    await c.message.answer(f'<tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> <b>Счёт создан</b>\nСумма: {price} <tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> TON\nКомментарий обязателен: <code>{code}</code>', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть Tonkeeper', url=url)], [InlineKeyboardButton(text='Проверить оплату', callback_data='check_payment')]]))
     await c.answer()
 
 @dp.callback_query(F.data == 'check_payment')
@@ -205,7 +205,7 @@ async def setprice(m: Message):
     except Exception: await m.answer('Формат: /setprice 1.5'); return
     if not 0 < price <= 100000: await m.answer('Цена должна быть больше 0 TON.'); return
     await db.set_setting('access_price_ton', str(price))
-    await m.answer(f'Цена пожизненного доступа: {price:g} <tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> TON.')
+    await m.answer(f'Цена пожизненного доступа: {price:g} <tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> TON.')
 
 async def find_user_by_username(username: str):
     username = (username or '').strip().lstrip('@').lower()
@@ -231,10 +231,10 @@ async def grant(m: Message):
     await db.set_access(user['user_id'], True)
     await db.log_event(m.from_user.id, 'access_granted', 'user', str(user['user_id']), {'username': user['username']})
     try:
-        await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Администратор выдал вам пожизненный доступ. Отправьте /start, чтобы открыть меню.')
+        await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Администратор выдал вам пожизненный доступ. Отправьте /start, чтобы открыть меню.')
     except Exception:
         log.info('Could not notify granted user %s', user['user_id'])
-    await m.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Пожизненный доступ выдан @{user["username"]}.')
+    await m.answer(f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Пожизненный доступ выдан @{user["username"]}.')
 
 @dp.message(Command('revoke'))
 async def revoke(m: Message):
@@ -250,15 +250,15 @@ async def revoke(m: Message):
     await db.set_access(user['user_id'], False)
     await db.log_event(m.from_user.id, 'access_revoked', 'user', str(user['user_id']), {'username': user['username']})
     try:
-        await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208559308666315146">🇸🇻</tg-emoji> Ваш пожизненный доступ отозван администратором. Активные рассылки остановлены.')
+        await bot.send_message(user['user_id'], '<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Ваш пожизненный доступ отозван администратором. Активные рассылки остановлены.')
     except Exception:
         log.info('Could not notify revoked user %s', user['user_id'])
-    await m.answer(f'<tg-emoji emoji-id="6208559308666315146">🇸🇻</tg-emoji> Доступ отозван у @{user["username"]}. Активные рассылки пользователя остановлены.')
+    await m.answer(f'<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Доступ отозван у @{user["username"]}. Активные рассылки пользователя остановлены.')
 
 @dp.message(Command('help'))
 async def help_cmd(m: Message):
     if not await guard(m): return
-    await m.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>Помощь UTRONIX PULSE</b>\\n\\n/start — открыть главное меню\\n/cancel — отменить действие\\n\\n<b>🛡 Модерация групп</b> (команды вводятся обычным текстом в группе):\\nБан @username причина\\nРазбан @username\\nМут @username 10м причина\\nРазмут @username\\nКик @username\\nВарн @username причина\\nСнять варн @username\\nМодерация включить / выключить\\nАнтиссылки включить / выключить\\nАнтифлуд включить / выключить\\nКапча включить / выключить\\nГлобан @username причина — блокировка во всех группах, где бот администратор\\nСнять глобан @username — отмена глобальной блокировки\\nЕсли бот не знает пользователя по @username, ответьте командой на его сообщение или укажите Telegram ID.\\n\\n<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> Для модерации добавьте бота в администраторы с правами блокировки, ограничения и удаления сообщений. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
+    await m.answer('<tg-emoji emoji-id="6210520695676346836">✈️</tg-emoji> <b>Помощь UTRONIX PULSE</b>\\n\\n/start — открыть главное меню\\n/cancel — отменить действие\\n\\n<b>🛡 Модерация групп</b> (команды вводятся обычным текстом в группе):\\nБан @username причина\\nРазбан @username\\nМут @username 10м причина\\nРазмут @username\\nКик @username\\nВарн @username причина\\nСнять варн @username\\nМодерация включить / выключить\\nАнтиссылки включить / выключить\\nАнтифлуд включить / выключить\\nКапча включить / выключить\\nГлобан @username причина — блокировка во всех группах, где бот администратор\\nСнять глобан @username — отмена глобальной блокировки\\nЕсли бот не знает пользователя по @username, ответьте командой на его сообщение или укажите Telegram ID.\\n\\n<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Для модерации добавьте бота в администраторы с правами блокировки, ограничения и удаления сообщений. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
 
 @dp.message(Command('cancel'))
 async def cancel(m: Message, state: FSMContext):
@@ -325,14 +325,14 @@ async def home(c: CallbackQuery):
 
 @dp.callback_query(F.data == 'help')
 async def cb_help(c: CallbackQuery):
-    await c.message.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>Как начать</b>\n\n<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> 1. Добавьте бота администратором в нужный канал.\n2. Подключите канал через меню.\n3. Создайте рассылку и выберите площадки для публикации.\n\nСообщения копируются без отметки «переслано».')
+    await c.message.answer('<tg-emoji emoji-id="6210520695676346836">✈️</tg-emoji> <b>Как начать</b>\n\n<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> 1. Добавьте бота администратором в нужный канал.\n2. Подключите канал через меню.\n3. Создайте рассылку и выберите площадки для публикации.\n\nСообщения копируются без отметки «переслано».')
     await c.answer()
 
 @dp.callback_query(F.data == 'addch')
 async def addch(c: CallbackQuery, state: FSMContext):
     if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     await state.set_state(Flow.add_channel)
-    await c.message.answer('<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> Отправьте @username или числовой ID канала.\n\n<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> Сначала добавьте меня в канал администратором с правом публикации.')
+    await c.message.answer('<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Отправьте @username или числовой ID канала.\n\n<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Сначала добавьте меня в канал администратором с правом публикации.')
     await c.answer()
 
 @dp.message(Flow.add_channel)
@@ -409,12 +409,12 @@ async def newcamp(c: CallbackQuery, state: FSMContext):
         if float(price or 0) <= 0:
             await c.message.answer('Создание рассылок платное. Администратор ещё не установил цену доступа.')
         else:
-            await c.message.answer(f'<tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> <b>Для создания рассылок нужен пожизненный доступ.</b>\nЦена: <b>{price} <tg-emoji emoji-id="6208241597050526904">🇸🇻</tg-emoji> TON</b>.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')]]))
+            await c.message.answer(f'<tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> <b>Для создания рассылок нужен пожизненный доступ.</b>\nЦена: <b>{price} <tg-emoji emoji-id="5307554373457440075">💎</tg-emoji> TON</b>.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')]]))
         return await c.answer()
     async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
     if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return
     await state.set_state(Flow.campaign_content)
-    await c.message.answer('<tg-emoji emoji-id="6208229704286084834">🇸🇻</tg-emoji> Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
+    await c.message.answer('<tg-emoji emoji-id="5296541196842200155">🖼</tg-emoji> Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
     await c.answer()
 
 @dp.message(Flow.campaign_content)
@@ -502,7 +502,7 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
         await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
     await state.clear()
     await db.log_event(c.from_user.id, 'campaign_created', 'campaign', str(cid), {'title': data['title'], 'channels': len(ids), 'repeats_per_hour': data['repeats'], 'duration_days': data['days'], 'start_at': start_at.isoformat()})
-    await c.message.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime("%d.%m.%Y %H:%M")} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
+    await c.message.answer(f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime("%d.%m.%Y %H:%M")} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
     await c.answer('Кампания создана')
 
 @dp.callback_query(F.data == 'campaigns')
@@ -1426,7 +1426,7 @@ async def scam_lookup(m: Message, raw: str):
         card = scam_card("CLEAN", target, known_target_id, avatar=avatar, profile_name=profile_name)
         caption = (
             warning_banner + '\n'
-            '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> <b>Совпадений не найдено</b>\n'
+            '<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> <b>Совпадений не найдено</b>\n'
             f'Имя: {html.escape(profile_name or "нет данных")}\n'
             f'Профиль: {html.escape(target)}\n'
             f'Telegram ID: <code>{html.escape(known_target_id or "не получен")}</code>\n\n'
@@ -1590,7 +1590,7 @@ async def scam_evidence_input(m: Message, state: FSMContext):
                        {"target": data["scam_label"], "evidence_type": evidence_type,
                         "category": data.get("scam_category")})
     await m.answer(
-        f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> <b>Жалоба #{rid} отправлена</b>\n'
+        f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> <b>Жалоба #{rid} отправлена</b>\n'
         f"Профиль: <code>{html.escape(data['scam_label'])}</code>\n"
         f"Категория: <b>{html.escape(data.get('scam_category') or 'Другое')}</b>\n"
         "Статус: ожидает проверки администратора.\n"

@@ -188,7 +188,7 @@ def register_deals(dp, bot, db):
     @dp.message(DealFlow.amount)
     async def deal_amount(message: Message, state: FSMContext):
         amount = (message.text or "").strip()
-        match = re.fullmatch(r"\\s*(\\d{1,15}(?:[.,]\\d{1,9})?)(?:\\s*([A-Za-zА-Яа-я$€₽]{1,12}))?\\s*", amount)
+        match = re.fullmatch(r"\s*(\d{1,15}(?:[.,]\d{1,9})?)(?:\s*([A-Za-zА-Яа-я$€₽]{1,12}))?\s*", amount)
         if not match or len(amount) > 80:
             await message.answer("Некорректная сумма. Пример: <code>150 USDT</code>.")
             return

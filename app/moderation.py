@@ -84,6 +84,10 @@ def register_moderation(dp, bot, db):
         if not was_out or new.status not in ("member", "restricted") or new.user.is_bot:
             return
         async with db.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO chat_seen_members(chat_id,user_id,username,first_name)
+                VALUES($1,$2,$3,$4) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                username=EXCLUDED.username,first_name=EXCLUDED.first_name,last_seen_at=now()""",
+                event.chat.id,new.user.id,new.user.username,new.user.first_name)
             globally_banned = await conn.fetchval(
                 "SELECT EXISTS(SELECT 1 FROM global_bans WHERE user_id=$1 AND revoked_at IS NULL)", new.user.id)
             settings = await conn.fetchrow(
@@ -137,6 +141,11 @@ def register_moderation(dp, bot, db):
                 async with db.pool.acquire() as conn:
                     settings = await conn.fetchrow(
                         "SELECT * FROM group_moderation_settings WHERE chat_id=$1 AND enabled=TRUE", event.chat.id)
+                    if settings:
+                        await conn.execute("""INSERT INTO chat_seen_members(chat_id,user_id,username,first_name)
+                            VALUES($1,$2,$3,$4) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                            username=EXCLUDED.username,first_name=EXCLUDED.first_name,last_seen_at=now()""",
+                            event.chat.id,event.from_user.id,event.from_user.username,event.from_user.first_name)
                 if settings and not await _is_chat_admin(bot, event.chat.id, event.from_user.id):
                     value = event.text or event.caption or ""
                     violation = None

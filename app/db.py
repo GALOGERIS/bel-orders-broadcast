@@ -73,6 +73,23 @@ CREATE TABLE IF NOT EXISTS scam_records (
 );
 CREATE INDEX IF NOT EXISTS scam_records_username_idx ON scam_records(lower(target_username));
 CREATE INDEX IF NOT EXISTS scam_records_id_idx ON scam_records(target_id);
+CREATE TABLE IF NOT EXISTS chat_seen_members (
+  chat_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  username TEXT,
+  first_name TEXT,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(chat_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS chat_seen_members_username_idx ON chat_seen_members(chat_id,lower(username));
+CREATE TABLE IF NOT EXISTS chat_clone_alerts (
+  chat_id BIGINT NOT NULL,
+  new_user_id BIGINT NOT NULL,
+  similar_user_id BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(chat_id,new_user_id,similar_user_id)
+);
 """
 
 async def init(dsn: str):

@@ -1117,7 +1117,7 @@ async def scam_search_start(c: CallbackQuery, state: FSMContext):
     await state.clear()
     await state.set_state(Flow.scam_search)
     await c.message.answer(
-        '<tg-emoji emoji-id="5240234837016596580">⚡️</tg-emoji> <b>Проверка аккаунта</b>\n'
+        '<tg-emoji emoji-id="6208259412574872037">🇸🇻</tg-emoji> <b>Проверка аккаунта</b>\n'
         "Пришлите одним сообщением @username, Telegram ID или ссылку на профиль t.me.\n"
         "Например: <code>@username</code>",
         reply_markup=SCAM_CANCEL
@@ -1227,7 +1227,7 @@ async def scam_report_start_callback(c: CallbackQuery, state: FSMContext):
     await state.clear()
     await state.set_state(Flow.scam_target)
     await c.message.answer(
-        '<tg-emoji emoji-id="5240351754616331784">⚡️</tg-emoji> <b>Новая жалоба</b>\n'
+        '<tg-emoji emoji-id="6208607455249703258">🇸🇻</tg-emoji> <b>Новая жалоба</b>\n'
         "Шаг 1 из 3 — <b>кого проверяем?</b>\n"
         "Пришлите @username, Telegram ID или ссылку на профиль.",
         reply_markup=SCAM_CANCEL

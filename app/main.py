@@ -50,6 +50,7 @@ class Flow(StatesGroup):
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 bot.session.middleware.register(PresentationMiddleware())
 dp = Dispatcher(storage=MemoryStorage())
+register_deals(dp, bot, db)
 
 async def ask_next(m: Message, state: FSMContext, text: str, **kwargs):
     """Send the next wizard step as a real reply to the bot's previous prompt."""
@@ -1831,7 +1832,7 @@ async def chat_member_clone_monitor(event: ChatMemberUpdated):
 
 @dp.message(F.text.in_({
     '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль', '🛡 SCAM BASE',
-    '🧩 Шаблоны', 'ℹ️ Помощь', '🏠 Главное меню', '➕ Подключить канал',
+    '🧩 Шаблоны', 'ℹ️ Помощь', '🏠 Главное меню', '➕ Подключить канал', '🤝 Сделки',
     '📊 Статистика', '📥 Экспорт Excel', '🧾 Журнал действий', '👥 Управление доступом'
 }))
 async def persistent_menu_router(m: Message, state: FSMContext):
@@ -1853,6 +1854,7 @@ async def persistent_menu_router(m: Message, state: FSMContext):
         '📥 Экспорт Excel': ('export_xlsx', 'Экспорт отчёта'),
         '🧾 Журнал действий': ('audit', 'Журнал действий'),
         '👥 Управление доступом': ('access_list', 'Управление доступом'),
+        '🤝 Сделки': ('deals:home', 'Сделки'),
     }
     if m.text == '🏠 Главное меню':
         await m.answer('Главное меню:', reply_markup=await main_kb(m.from_user.id))
@@ -2009,7 +2011,6 @@ async def run():
     ids=[int(x.strip()) for x in os.getenv('ADMIN_IDS','').split(',') if x.strip()]
     await db.add_env_admins(ids)
     await setup_deals(db)
-    await register_deals(dp, bot, db)
     asyncio.create_task(scheduler())
     asyncio.create_task(payment_watcher())
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())

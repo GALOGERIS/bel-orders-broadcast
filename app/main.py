@@ -1163,8 +1163,29 @@ async def scam_lookup(m: Message, raw: str):
             rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE lower(sr.target_username)=$1 ORDER BY sr.created_at DESC""", value)
             identity = await conn.fetchrow("SELECT user_id,username,first_name FROM users WHERE lower(username)=$1 ORDER BY created_at DESC LIMIT 1", value)
     target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
-    avatar_user_id = int(value) if kind == "id" else (int(identity["user_id"]) if identity else (int(rows[0]["target_id"]) if rows and rows[0]["target_id"] else None))
+
+    # Resolve the numeric Telegram ID from every source available to the bot.
+    # Bot API cannot enumerate arbitrary users by @username, but getChat may
+    # resolve public chats; accept it only when Telegram returns a private user.
+    avatar_user_id = int(value) if kind == "id" else None
+    if avatar_user_id is None and identity and identity["user_id"]:
+        avatar_user_id = int(identity["user_id"])
+    if avatar_user_id is None and rows:
+        known_id = rows[0]["target_id"]
+        if known_id:
+            avatar_user_id = int(known_id)
+    if avatar_user_id is None and kind == "username":
+        try:
+            resolved_chat = await bot.get_chat("@" + str(value))
+            if getattr(resolved_chat, "type", None) == "private":
+                avatar_user_id = int(resolved_chat.id)
+                log.info("Resolved SCAM BASE username @%s to user_id=%s", value, avatar_user_id)
+        except Exception as exc:
+            log.debug("Username @%s cannot be resolved to a user ID through Bot API: %s", value, exc)
+
     avatar = await scam_avatar(avatar_user_id)
+    if avatar_user_id and not avatar:
+        log.info("No accessible profile photo for SCAM BASE target user_id=%s", avatar_user_id)
     # Telegram custom-emoji fallback text must match the emoji supplied by the owner.
     warning_banner = (
         '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji>'

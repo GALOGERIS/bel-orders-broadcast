@@ -145,7 +145,8 @@ async def persistent_kb(user_id: int):
     # Только четыре основных раздела остаются в нижней панели Telegram.
     rows = [
         [KeyboardButton(text='✉️ Новая рассылка'), KeyboardButton(text='⏱ Мои рассылки')],
-        [KeyboardButton(text='📡 Каналы'), KeyboardButton(text='👤 Профиль')]
+        [KeyboardButton(text='📡 Каналы'), KeyboardButton(text='👤 Профиль')],
+        [KeyboardButton(text='🛡 SCAM BASE')]
     ]
     return ReplyKeyboardMarkup(
         keyboard=rows,
@@ -1405,7 +1406,7 @@ async def scam_plain_username(m: Message):
 
 
 @dp.message(F.text.in_({
-    '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль',
+    '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль', '🛡 SCAM BASE',
     '🧩 Шаблоны', 'ℹ️ Помощь', '🏠 Главное меню', '➕ Подключить канал',
     '📊 Статистика', '📥 Экспорт Excel', '🧾 Журнал действий', '👥 Управление доступом'
 }))
@@ -1420,6 +1421,7 @@ async def persistent_menu_router(m: Message, state: FSMContext):
         '⏱ Мои рассылки': ('campaigns', 'Ваши рассылки'),
         '📡 Каналы': ('channels', 'Подключённые каналы'),
         '👤 Профиль': ('profile', 'Личный кабинет'),
+        '🛡 SCAM BASE': ('scaminfo', 'UTRONIX SCAM BASE'),
         '🧩 Шаблоны': ('templates', 'Шаблоны рассылок'),
         'ℹ️ Помощь': ('help', 'Помощь'),
         '➕ Подключить канал': ('addch', 'Подключение канала'),

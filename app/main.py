@@ -1093,7 +1093,7 @@ SCAM_CANCEL = InlineKeyboardMarkup(inline_keyboard=[
 async def scam_info(c: CallbackQuery):
     await c.answer()
     await c.message.answer(
-        "🛡 <b>UTRONIX SCAM BASE</b>\n"
+        '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji> <b>UTRONIX SCAM BASE</b>\n'
         "Проверяйте профиль перед сделкой или отправляйте доказательства подозрительной активности.\n\n"
         "Выберите действие:",
         reply_markup=SCAM_MENU
@@ -1103,7 +1103,7 @@ async def scam_info(c: CallbackQuery):
 async def scam_rules(c: CallbackQuery):
     await c.answer()
     await c.message.answer(
-        "<b>Как работает SCAM BASE</b>\n"
+        '<tg-emoji emoji-id="6208428784610189903">🇸🇻</tg-emoji> <b>Как работает SCAM BASE</b>\n'
         "• Поиск проверяет только одобренные модератором записи.\n"
         "• Жалобы сначала проверяются администрацией.\n"
         "• Отсутствие совпадений не гарантирует безопасность.\n"
@@ -1117,7 +1117,7 @@ async def scam_search_start(c: CallbackQuery, state: FSMContext):
     await state.clear()
     await state.set_state(Flow.scam_search)
     await c.message.answer(
-        "🔎 <b>Проверка аккаунта</b>\n"
+        '<tg-emoji emoji-id="5240234837016596580">⚡️</tg-emoji> <b>Проверка аккаунта</b>\n'
         "Пришлите одним сообщением @username, Telegram ID или ссылку на профиль t.me.\n"
         "Например: <code>@username</code>",
         reply_markup=SCAM_CANCEL
@@ -1227,7 +1227,7 @@ async def scam_report_start_callback(c: CallbackQuery, state: FSMContext):
     await state.clear()
     await state.set_state(Flow.scam_target)
     await c.message.answer(
-        "🚩 <b>Новая жалоба</b>\n"
+        '<tg-emoji emoji-id="5240351754616331784">⚡️</tg-emoji> <b>Новая жалоба</b>\n'
         "Шаг 1 из 3 — <b>кого проверяем?</b>\n"
         "Пришлите @username, Telegram ID или ссылку на профиль.",
         reply_markup=SCAM_CANCEL
@@ -1261,7 +1261,7 @@ async def scam_target_input(m: Message, state: FSMContext):
             for i, cat in enumerate(SCAM_CATEGORIES)]
     rows.append([InlineKeyboardButton(text="✖️ Отменить", callback_data="scam_cancel")])
     await m.answer(
-        f"🚩 <b>Шаг 2 из 3 — причина жалобы</b>\n"
+        f'<tg-emoji emoji-id="5240353678761679233">⚡️</tg-emoji> <b>Шаг 2 из 3 — причина жалобы</b>\n'
         f"Профиль: <code>{html.escape(label)}</code>\n"
         "Выберите наиболее подходящую категорию:",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
@@ -1280,7 +1280,7 @@ async def scam_category_selected(c: CallbackQuery, state: FSMContext):
     await state.set_state(Flow.scam_evidence)
     await c.answer()
     await c.message.answer(
-        "🚩 <b>Шаг 3 из 3 — доказательство</b>\n"
+        '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji> <b>Шаг 3 из 3 — доказательство</b>\n'
         f"Категория: <b>{html.escape(category)}</b>\n\n"
         "Пришлите фото, документ или ссылку на доказательство.\n"
         "При необходимости добавьте пояснение к фото/файлу в подписи.",
@@ -1317,7 +1317,7 @@ async def scam_evidence_input(m: Message, state: FSMContext):
                        {"target": data["scam_label"], "evidence_type": evidence_type,
                         "category": data.get("scam_category")})
     await m.answer(
-        f"✅ <b>Жалоба #{rid} отправлена</b>\n"
+        f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> <b>Жалоба #{rid} отправлена</b>\n'
         f"Профиль: <code>{html.escape(data['scam_label'])}</code>\n"
         f"Категория: <b>{html.escape(data.get('scam_category') or 'Другое')}</b>\n"
         "Статус: ожидает проверки администратора.\n"
@@ -1334,7 +1334,7 @@ async def scam_evidence_input(m: Message, state: FSMContext):
         try:
             await bot.send_message(
                 admin_id,
-                f"🛡 <b>Новая жалоба #{rid}</b>\n"
+                f'<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji> <b>Новая жалоба #{rid}</b>\n'
                 f"Цель: {target_desc}\n"
                 f"Категория: <b>{html.escape(data.get('scam_category') or 'Другое')}</b>\n"
                 f"Отправитель ID: <code>{m.from_user.id}</code>\n"

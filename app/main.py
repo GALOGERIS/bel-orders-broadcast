@@ -12,6 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
 from . import db
+from tonsdk.utils import Address
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
@@ -24,6 +25,7 @@ MAX_DAYS = int(os.getenv('MAX_CAMPAIGN_DAYS', '365'))
 TON_WALLET = os.getenv('TON_WALLET', 'UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG')
 TONCENTER_API_KEY = os.getenv('TONCENTER_API_KEY', '')
 TONCENTER_URL = os.getenv('TONCENTER_URL', 'https://toncenter.com/api/v2')
+TON_WALLET_RAW = os.getenv('TON_WALLET_RAW', '')
 
 class Flow(StatesGroup):
     add_channel = State()
@@ -60,6 +62,21 @@ async def show_paywall(message: Message):
 def ton_nano(value: str) -> int:
     return int(round(float(value) * 1_000_000_000))
 
+def normalize_ton_address(value: str) -> str:
+    value = (value or '').strip()
+    if not value:
+        return ''
+    try:
+        return Address(value).to_string(is_user_friendly=False).lower()
+    except Exception:
+        return value.lower()
+
+def ton_destination_matches(value: str) -> bool:
+    expected = {normalize_ton_address(TON_WALLET)}
+    if TON_WALLET_RAW:
+        expected.add(normalize_ton_address(TON_WALLET_RAW))
+    return bool(normalize_ton_address(value)) and normalize_ton_address(value) in expected
+
 async def ton_transactions():
     def request():
         query = urllib.parse.urlencode({'address': TON_WALLET, 'limit': 100})
@@ -86,11 +103,12 @@ async def payment_watcher():
                         txid = tx.get('transaction_id') or {}
                         tx_hash = str(txid.get('hash') or tx.get('hash') or '')
                         tx_lt = str(txid.get('lt') or tx.get('lt') or '')
-                        if destination == TON_WALLET and value == invoice['amount_nano'] and tx_hash:
+                        if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
                             if await db.mark_invoice_paid(invoice['id'], tx_hash, tx_lt):
                                 try: await bot.send_message(invoice['user_id'], '✅ Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
                                 except Exception: log.exception('paid notification failed')
-                        break
+                        if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
+                            break
         except Exception: log.exception('TON watcher error')
         await asyncio.sleep(20)
 
@@ -160,7 +178,7 @@ async def help_cmd(m: Message):
 @dp.message(Command('cancel'))
 async def cancel(m: Message, state: FSMContext):
     if not await guard(m): return
-    await state.clear(); await m.answer('Действие отменено.', reply_markup=await main_kb())
+    await state.clear(); await m.answer('Действие отменено.', reply_markup=await main_kb(m.from_user.id))
 
 @dp.callback_query(F.data == 'help')
 async def cb_help(c: CallbackQuery):
@@ -190,7 +208,7 @@ async def addch_input(m: Message, state: FSMContext):
             return await m.answer('У меня нет права «Публикация сообщений». Выдайте это право и повторите.')
         async with db.pool.acquire() as conn:
             await conn.execute('INSERT INTO channels(chat_id,title,username,added_by,active) VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(chat_id) DO UPDATE SET title=EXCLUDED.title, username=EXCLUDED.username, active=TRUE', chat.id, chat.title or str(chat.id), chat.username, m.from_user.id)
-        await state.clear(); await m.answer(f'Канал <b>{html.escape(chat.title or str(chat.id))}</b> подключён.', reply_markup=await main_kb())
+        await state.clear(); await m.answer(f'Канал <b>{html.escape(chat.title or str(chat.id))}</b> подключён.', reply_markup=await main_kb(m.from_user.id))
     except Exception as e:
         log.exception('channel add failed')
         await m.answer(f'Не удалось подключить канал: {str(e)[:250]}')
@@ -257,7 +275,7 @@ async def campaign_days(m: Message, state: FSMContext):
 async def campaign_target(c: CallbackQuery, state: FSMContext):
     if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     val=c.data.split(':',1)[1]
-    if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_markup=await main_kb()); return await c.answer()
+    if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_markup=await main_kb(c.from_user.id)); return await c.answer()
     data=await state.get_data()
     async with db.pool.acquire() as conn:
         if val=='all': ids=[r['chat_id'] for r in await conn.fetch('SELECT chat_id FROM channels WHERE active=TRUE')]
@@ -268,7 +286,7 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
           VALUES($1,$2,$3,$4,$4,'active',$5,$6,$7,$8,$9) RETURNING id''',data['title'],data['source_chat_id'],data['source_message_id'],c.from_user.id,data['repeats'],data['days'],interval,now,ends)
         await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
     await state.clear()
-    await c.message.answer(f'✅ Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb())
+    await c.message.answer(f'✅ Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
     await c.answer('Кампания создана')
 
 @dp.callback_query(F.data == 'campaigns')

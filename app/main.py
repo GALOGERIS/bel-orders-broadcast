@@ -78,10 +78,15 @@ def ton_destination_matches(value: str) -> bool:
 async def ton_transactions():
     def request():
         query = urllib.parse.urlencode({'address': TON_WALLET, 'limit': 100})
-        headers = {'X-API-Key': TONCENTER_API_KEY} if TONCENTER_API_KEY else {}
+        headers = {'Accept': 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'BelOrdersBroadcast/1.0'}
+        if TONCENTER_API_KEY:
+            headers['X-API-Key'] = TONCENTER_API_KEY
         req = urllib.request.Request(f'{TONCENTER_URL}/getTransactions?{query}', headers=headers)
         with urllib.request.urlopen(req, timeout=20) as response:
-            return json.loads(response.read().decode())
+            raw = response.read()
+            charset = response.headers.get_content_charset() or 'utf-8'
+            body = raw.decode(charset, errors='replace')
+            return json.loads(body)
     data = await asyncio.to_thread(request)
     return data.get('result', []) if data.get('ok') else []
 

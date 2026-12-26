@@ -119,7 +119,7 @@ def _deal_keyboard(row, uid):
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
-async def register_deals(dp, bot, db):
+def register_deals(dp, bot, db):
     async def open_deals(message: Message):
         await db.register_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
         kb = InlineKeyboardMarkup(inline_keyboard=[

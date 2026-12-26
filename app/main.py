@@ -538,7 +538,23 @@ async def stats(c: CallbackQuery):
         camps=await conn.fetchval("SELECT count(*) FROM campaigns WHERE status='active'")
         sent=await conn.fetchval("SELECT count(*) FROM deliveries WHERE status='sent'")
         failed=await conn.fetchval("SELECT count(*) FROM deliveries WHERE status='failed'")
-    await c.message.answer(f'<b>Статистика</b>\nКаналов: {ch}\nАктивных кампаний: {camps}\nУспешных публикаций: {sent}\nОшибок: {failed}')
+        users=await conn.fetchval('SELECT count(*) FROM users')
+        paid=await conn.fetchval('SELECT count(*) FROM users WHERE access_granted=TRUE')
+        invoices=await conn.fetchval("SELECT count(*) FROM payment_invoices WHERE status='pending'")
+        total_campaigns=await conn.fetchval('SELECT count(*) FROM campaigns')
+    await c.message.answer(
+        f'<b>📊 Статистика UTRONIX PULSE</b>\n\n'
+        f'<b>Платформа</b>\n'
+        f'• Пользователей: {users}\n'
+        f'• С доступом: {paid}\n'
+        f'• Ожидают оплату: {invoices}\n'
+        f'• Подключённых каналов: {ch}\n\n'
+        f'<b>Рассылки</b>\n'
+        f'• Всего кампаний: {total_campaigns}\n'
+        f'• Активных: {camps}\n'
+        f'• Успешных публикаций: {sent}\n'
+        f'• Ошибок отправки: {failed}'
+    )
     await c.answer()
 
 async def deliver(campaign, scheduled_at):

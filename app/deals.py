@@ -179,7 +179,9 @@ async def _publish(bot, db, row, wallet: str):
             try:
                 await bot.edit_message_text(text, chat_id=uid, message_id=old_id, reply_markup=markup)
                 continue
-            except Exception:
+            except Exception as exc:
+                if "message is not modified" in str(exc).lower():
+                    continue
                 try:
                     await bot.delete_message(chat_id=uid, message_id=old_id)
                 except Exception:
@@ -432,6 +434,7 @@ def register_deals(dp, bot, db, ton_wallet: str):
 
     @dp.message(Command("dealwallet"))
     async def set_seller_wallet(message: Message):
+        await db.register_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
         parts = (message.text or "").split(maxsplit=1)
         if len(parts) != 2 or not re.fullmatch(r"[EU]Q[A-Za-z0-9_-]{46}", parts[1].strip()):
             await message.answer("Формат: <code>/dealwallet UQ...</code> — укажите TON-адрес для получения выплат.")
@@ -466,7 +469,8 @@ async def watch_deal_payments(bot, db, ton_transactions, ton_destination_matches
     while True:
         try:
             async with db.pool.acquire() as conn:
-                pending = await conn.fetch("SELECT * FROM deals WHERE status='awaiting_payment' AND created_at > now()-interval '48 hours' ORDER BY id")
+                await conn.execute("UPDATE deals SET status='cancelled',updated_at=now() WHERE status='awaiting_payment' AND created_at <= now()-interval '48 hours'")
+                pending = await conn.fetch("SELECT * FROM deals WHERE status='awaiting_payment' ORDER BY id")
             if pending:
                 txs = await ton_transactions()
                 for deal in pending:

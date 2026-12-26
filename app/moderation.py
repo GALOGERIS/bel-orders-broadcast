@@ -266,14 +266,14 @@ def register_moderation(dp, bot, db):
                 '<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Глобальной блокировки нет'
             )
             card = (
-                '<tg-emoji emoji-id="6208548004312391573">👤</tg-emoji> <b>КАРТОЧКА ПОЛЬЗОВАТЕЛЯ</b>\\n'
-                f'<b>{html.escape(display)}</b>\\n'
-                f'<tg-emoji emoji-id="6210520695676346836">🆔</tg-emoji> <b>ID:</b> <code>{target_id}</code>\\n'
-                f'<tg-emoji emoji-id="6208265077636734644">🏷</tg-emoji> <b>Статус:</b> <b>{html.escape(member_status)}</b>\\n'
-                f'<tg-emoji emoji-id="5296482716567495148">⌛</tg-emoji> <b>Первый вход:</b> <b>{first_seen}</b>\\n'
-                f'<tg-emoji emoji-id="6208759007465709014">🕒</tg-emoji> <b>Последняя активность:</b> <b>{last_seen}</b>\\n\\n'
-                '<tg-emoji emoji-id="6208481732967014311">💎</tg-emoji> <b>БЕЗОПАСНОСТЬ</b>\\n'
-                f'<tg-emoji emoji-id="5258382581375723416">⚠️</tg-emoji> <b>Активных предупреждений:</b> <b>{warnings or 0}</b>\\n'
+                '<tg-emoji emoji-id="6208548004312391573">👤</tg-emoji> <b>КАРТОЧКА ПОЛЬЗОВАТЕЛЯ</b>\n'
+                f'<b>{html.escape(display)}</b>\n'
+                f'<tg-emoji emoji-id="6210520695676346836">🆔</tg-emoji> <b>ID:</b> <code>{target_id}</code>\n'
+                f'<tg-emoji emoji-id="6208265077636734644">🏷</tg-emoji> <b>Статус:</b> <b>{html.escape(member_status)}</b>\n'
+                f'<tg-emoji emoji-id="5296482716567495148">⌛</tg-emoji> <b>Первый вход:</b> <b>{first_seen}</b>\n'
+                f'<tg-emoji emoji-id="6208759007465709014">🕒</tg-emoji> <b>Последняя активность:</b> <b>{last_seen}</b>\n\n'
+                '<tg-emoji emoji-id="6208481732967014311">💎</tg-emoji> <b>БЕЗОПАСНОСТЬ</b>\n'
+                f'<tg-emoji emoji-id="5258382581375723416">⚠️</tg-emoji> <b>Активных предупреждений:</b> <b>{warnings or 0}</b>\n'
                 f'{global_status}'
             )
             keyboard = InlineKeyboardMarkup(inline_keyboard=[

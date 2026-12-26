@@ -332,11 +332,73 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data == 'campaigns')
 async def campaigns(c: CallbackQuery):
-    async with db.pool.acquire() as conn: rows=await conn.fetch('SELECT id,title,status,repeats_per_hour,duration_days,next_run_at FROM campaigns WHERE ($1::boolean OR owner_user_id=$2) ORDER BY id DESC LIMIT 20', await db.is_admin(c.from_user.id), c.from_user.id)
-    if not rows: await c.message.answer('Кампаний пока нет.')
+    admin = await db.is_admin(c.from_user.id)
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT ca.id, ca.title, ca.status, ca.repeats_per_hour, ca.duration_days,
+                   ca.interval_seconds, ca.created_at, ca.ends_at, ca.next_run_at, ca.last_run_at,
+                   ca.owner_user_id, u.username AS owner_username, u.first_name AS owner_first_name,
+                   ARRAY(SELECT ch.title
+                         FROM campaign_channels cc
+                         JOIN channels ch USING(chat_id)
+                         WHERE cc.campaign_id=ca.id
+                         ORDER BY ch.title) AS channel_titles,
+                   (SELECT count(*) FROM campaign_channels cc
+                    WHERE cc.campaign_id=ca.id) AS channel_count,
+                   (SELECT count(*) FROM deliveries d
+                    WHERE d.campaign_id=ca.id AND d.status='sent') AS sent_count,
+                   (SELECT count(*) FROM deliveries d
+                    WHERE d.campaign_id=ca.id AND d.status='failed') AS failed_count
+            FROM campaigns ca
+            LEFT JOIN users u ON u.user_id=ca.owner_user_id
+            WHERE ($1::boolean OR ca.owner_user_id=$2)
+            ORDER BY ca.id DESC LIMIT 20
+        """, admin, c.from_user.id)
+
+    if not rows:
+        await c.message.answer('Пока нет созданных рассылок.')
+        return await c.answer()
+
+    status_labels = {
+        'active': '🟢 Активна',
+        'paused': '⏸ На паузе',
+        'completed': '🏁 Завершена',
+        'draft': '📝 Черновик',
+    }
+
+    def fmt_dt(value):
+        return value.strftime('%d.%m.%Y %H:%M UTC') if value else '—'
+
     for r in rows:
-        kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить',callback_data=f'toggle:{r["id"]}'),InlineKeyboardButton(text='🗑 Завершить',callback_data=f'stop:{r["id"]}')]])
-        await c.message.answer(f'<b>#{r["id"]} {r["title"]}</b>\nСтатус: {r["status"]}\n{r["repeats_per_hour"]} раз/час · {r["duration_days"]} дн.',reply_markup=kb)
+        channels = r['channel_titles'] or []
+        channels_text = '\\n'.join(f'  • {html.escape(name)}' for name in channels) if channels else '  • Каналы не указаны'
+        interval_minutes = max(1, round(r['interval_seconds'] / 60))
+        owner_line = ''
+        if admin:
+            owner_name = ('@' + r['owner_username']) if r['owner_username'] else (r['owner_first_name'] or str(r['owner_user_id']))
+            owner_line = f'\\nВладелец: {html.escape(owner_name)}'
+        text = (
+            f'<b>📣 Рассылка #{r["id"]} — {html.escape(r["title"])}</b>\\n'
+            f'Статус: {status_labels.get(r["status"], html.escape(r["status"]))}'
+            f'{owner_line}\\n\\n'
+            f'<b>Расписание</b>\\n'
+            f'• Частота: {r["repeats_per_hour"]} раз/час\\n'
+            f'• Интервал: примерно {interval_minutes} мин.\\n'
+            f'• Продолжительность: {r["duration_days"]} дн.\\n'
+            f'• Создана: {fmt_dt(r["created_at"])}\\n'
+            f'• Завершение по сроку: {fmt_dt(r["ends_at"])}\\n'
+            f'• Следующая публикация: {fmt_dt(r["next_run_at"])}\\n'
+            f'• Последний запуск: {fmt_dt(r["last_run_at"])}\\n\\n'
+            f'<b>Каналы ({r["channel_count"]})</b>\\n{channels_text}\\n\\n'
+            f'<b>Результаты</b>\\n'
+            f'• Успешно отправлено: {r["sent_count"]}\\n'
+            f'• Ошибок отправки: {r["failed_count"]}'
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить', callback_data=f'toggle:{r["id"]}'),
+            InlineKeyboardButton(text='🗑 Завершить', callback_data=f'stop:{r["id"]}')
+        ]]) if r['status'] in ('active', 'paused') else None
+        await c.message.answer(text, reply_markup=kb)
     await c.answer()
 
 @dp.callback_query(F.data.startswith('toggle:'))

@@ -1033,9 +1033,13 @@ async def scam_lookup(m: Message, raw: str):
                     await m.answer_document(evidence, caption=proof_caption)
                 elif evidence_type == "link":
                     evidence_url = str(evidence).strip()
+                    # Accept both a plain URL and a Markdown link saved by older reports.
+                    markdown_link = re.fullmatch(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", evidence_url)
+                    if markdown_link:
+                        evidence_url = markdown_link.group(2)
                     safe_url = html.escape(evidence_url, quote=True)
                     await m.answer(
-                        proof_caption + "\\n<a href=\"" + safe_url + "\">Открыть доказательство</a>\\n" + safe_url,
+                        proof_caption + "\n<a href=\"" + safe_url + "\">Открыть доказательство</a>",
                         disable_web_page_preview=True
                     )
             except Exception:

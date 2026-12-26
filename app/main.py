@@ -131,7 +131,7 @@ async def main_kb(user_id: int | None = None):
 async def start(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear()
-    await m.answer('<b>Bel Orders Broadcast</b>\n\nУправление публикациями во всех подключённых Telegram-каналах.\n\nЧтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await main_kb(m.from_user.id))
+    await m.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>Bel Orders Broadcast</b>\n\nДобро пожаловать! Здесь вы можете удобно управлять публикациями и автоматическими рассылками.\n\n<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> Управление публикациями во всех подключённых Telegram-каналах.\n<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> Чтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await main_kb(m.from_user.id))
 
 @dp.callback_query(F.data == 'pay_access')
 async def pay_access(c: CallbackQuery):
@@ -208,7 +208,7 @@ async def revoke(m: Message):
 @dp.message(Command('help'))
 async def help_cmd(m: Message):
     if not await guard(m): return
-    await m.answer('<b>Команды</b>\n/start — меню\n/cancel — отменить действие\n\nКанал должен добавить этого бота в администраторы с правом публикации. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
+    await m.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>Помощь Bel Orders Broadcast</b>\n\n/start — открыть главное меню\n/cancel — отменить действие\n\n<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> Канал должен добавить этого бота в администраторы с правом публикации. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
 
 @dp.message(Command('cancel'))
 async def cancel(m: Message, state: FSMContext):
@@ -217,7 +217,7 @@ async def cancel(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == 'help')
 async def cb_help(c: CallbackQuery):
-    await c.message.answer('Добавьте бота администратором в нужный канал. Затем подключите канал через меню. Для рассылки отправьте боту сообщение, которое нужно опубликовать.')
+    await c.message.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>Как начать</b>\n\n1. Добавьте бота администратором в нужный канал.\n2. Подключите канал через меню.\n3. Создайте рассылку и выберите площадки для публикации.\n\nСообщения копируются без отметки «переслано».')
     await c.answer()
 
 @dp.callback_query(F.data == 'addch')

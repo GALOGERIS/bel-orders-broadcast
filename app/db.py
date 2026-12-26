@@ -62,6 +62,13 @@ async def init(dsn: str):
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=10, command_timeout=30)
     async with pool.acquire() as c:
         await c.execute(SCHEMA)
+        # Additive migrations for databases created by earlier bot versions.
+        # CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name TEXT")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS access_granted BOOLEAN NOT NULL DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS granted_at TIMESTAMPTZ")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()")
         await c.execute("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS owner_user_id BIGINT")
         await c.execute("UPDATE campaigns SET owner_user_id=created_by WHERE owner_user_id IS NULL")
         await c.execute("CREATE INDEX IF NOT EXISTS campaigns_owner_idx ON campaigns(owner_user_id, id DESC)")

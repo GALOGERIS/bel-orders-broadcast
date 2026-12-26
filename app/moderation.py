@@ -3,6 +3,7 @@ import html
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from aiogram import F
 from aiogram.types import Message, CallbackQuery, ChatMemberUpdated, ChatPermissions, InlineKeyboardMarkup, InlineKeyboardButton
@@ -397,14 +398,15 @@ def register_moderation(dp, bot, db):
                 await bot.unban_chat_member(m.chat.id, target_id, only_if_banned=True)
                 result = "👢 Пользователь исключён из группы."
             elif command == "мут":
-                seconds = _duration(remaining[0] if remaining else "")
-                if seconds is None:
-                    return await m.reply("Формат: Мут @username 10м причина (также 1ч или 1д).")
-                reason = " ".join(remaining[1:]).strip() or None
+                requested_seconds = _duration(remaining[0] if remaining else "")
+                has_explicit_duration = requested_seconds is not None
+                seconds = requested_seconds or 3600
+                reason = " ".join(remaining[1:] if has_explicit_duration else remaining).strip() or None
                 until = datetime.now(timezone.utc) + timedelta(seconds=seconds)
                 await bot.restrict_chat_member(m.chat.id, target_id,
                     permissions=ChatPermissions(can_send_messages=False), until_date=until)
-                result = "<tg-emoji emoji-id=\"5375410054960795477\">🔉</tg-emoji> Мут до " + until.astimezone().strftime("%d.%m.%Y %H:%M")
+                duration_label = "1 час (по умолчанию)" if not has_explicit_duration else (remaining[0])
+                result = "<tg-emoji emoji-id=\\\"5375410054960795477\\\">🔉</tg-emoji> Мут на " + duration_label + ", до " + until.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК")
             elif command == "размут":
                 await bot.restrict_chat_member(m.chat.id, target_id, permissions=ChatPermissions(
                     can_send_messages=True, can_send_audios=True, can_send_documents=True,

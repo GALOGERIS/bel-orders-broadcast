@@ -7,10 +7,14 @@ UTRONIX PULSE is a Telegram publishing platform with recurring campaigns, channe
 - Create campaigns from text, photos, videos, GIFs, documents, audio, voice messages, video notes, and stickers using Telegram `copyMessage`.
 - Select all connected channels or one channel.
 - Schedule recurring publication at 1–12 times per hour for 1–365 days.
-- Pause, resume, or finish campaigns; view detailed campaign cards, delivery statistics, and a personal profile dashboard.
+- Pause, resume, finish, and edit campaigns; schedule a future start; view detailed campaign cards, delivery statistics, and a personal profile dashboard.
+- Save campaign messages as reusable personal templates and create new campaigns from them.
+- Export campaign reports to Excel (`.xlsx`), with campaign status, owner, schedule, and delivery totals.
+- Review an administrator audit log of important actions.
+- Retry failed deliveries manually; transient Telegram rate-limit and network errors are retried automatically, and campaign owners receive a failure summary.
 - Admins can deactivate connected channels from the channel list and view platform-wide user, payment, campaign, and delivery statistics.
 - Failed/forbidden channel deliveries are logged; channels the bot can no longer post to are disabled automatically.
-- PostgreSQL persistence and Docker Compose deployment.
+- PostgreSQL persistence and Docker Compose deployment. New templates and audit records are added through non-destructive schema migrations.
 
 ## Important Telegram constraints
 - The bot must be an administrator in each channel and have permission to post messages.

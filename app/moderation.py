@@ -222,7 +222,7 @@ def register_moderation(dp, bot, db):
     async def commands(m: Message):
         if not m.from_user:
             return
-        match = re.match(r"^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|глоразбан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
+        match = re.match(r"^(инфо|админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|глоразбан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
                          (m.text or "").strip(), re.I | re.S)
         if not match:
             return
@@ -231,6 +231,52 @@ def register_moderation(dp, bot, db):
             command = "снять глобан"
         args = (match.group(2) or "").split()
         global_cmd = command in ("глобан", "снять глобан")
+        if command == "инфо":
+            target_id, username, remaining = await _resolve_target(m, args, db)
+            if not target_id:
+                return await m.reply("Ответьте командой «Инфо» на сообщение пользователя или укажите его @username / Telegram ID.")
+            async with db.pool.acquire() as conn:
+                seen = await conn.fetchrow(
+                    "SELECT username,first_name,first_seen_at,last_seen_at FROM chat_seen_members WHERE chat_id=$1 AND user_id=$2",
+                    m.chat.id, target_id)
+                warnings = await conn.fetchval(
+                    "SELECT count(*) FROM moderation_warnings WHERE chat_id=$1 AND user_id=$2 AND active=TRUE",
+                    m.chat.id, target_id)
+                global_banned = await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM global_bans WHERE user_id=$1 AND revoked_at IS NULL)", target_id)
+                account = await conn.fetchrow(
+                    "SELECT username,first_name FROM users WHERE user_id=$1", target_id)
+            username = username or (seen["username"] if seen else None) or (account["username"] if account else None)
+            first_name = (seen["first_name"] if seen else None) or (account["first_name"] if account else None)
+            member_status = "Не удалось получить статус"
+            try:
+                member = await bot.get_chat_member(m.chat.id, target_id)
+                member_status = {"creator":"Создатель группы","administrator":"Администратор","member":"Участник",
+                                 "restricted":"Ограничен","left":"Не состоит в группе","kicked":"Заблокирован"}.get(member.status, str(member.status))
+                first_name = getattr(member.user, "first_name", None) or first_name
+                username = getattr(member.user, "username", None) or username
+            except Exception:
+                pass
+            display = ("@" + username) if username else (first_name or "Пользователь")
+            first_seen = seen["first_seen_at"].astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК") if seen and seen["first_seen_at"] else "Нет данных"
+            last_seen = seen["last_seen_at"].astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК") if seen and seen["last_seen_at"] else "Нет данных"
+            card = (
+                f"<b>👤 КАРТОЧКА ПОЛЬЗОВАТЕЛЯ</b>\n<b>{html.escape(display)}</b>\n"
+                f"🆔 ID: <code>{target_id}</code>\n🏷 Статус: <b>{html.escape(member_status)}</b>\n"
+                f"📅 Первый вход: <b>{first_seen}</b>\n🕒 Последняя активность: <b>{last_seen}</b>\n\n"
+                f"<b>🛡 БЕЗОПАСНОСТЬ</b>\n⚠️ Активных предупреждений: <b>{warnings or 0}</b>\n"
+                f"{'🔴 Глобальная блокировка активна' if global_banned else '🟢 Глобальной блокировки нет'}"
+            )
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🔵 Открыть Telegram-профиль", url=f"https://t.me/{username}")]
+            ]) if username else None
+            try:
+                photos = await bot.get_user_profile_photos(target_id, limit=1)
+                if photos.total_count and photos.photos:
+                    return await m.reply_photo(photos.photos[0][-1].file_id, caption=card, reply_markup=keyboard)
+            except Exception:
+                log.exception("Could not load user card avatar user_id=%s", target_id)
+            return await m.reply(card, reply_markup=keyboard)
         if command == "админ":
             if m.chat.type != "private":
                 return await m.reply("Управление рангами доступно только в личном чате с ботом.")
@@ -453,5 +499,5 @@ def register_moderation(dp, bot, db):
     dp.callback_query.register(captcha_callback_router, F.data.startswith("modcaptcha:"))
     dp.message.outer_middleware(automod_middleware)
     dp.message.register(commands, F.text.regexp(
-        r"(?i)^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|глоразбан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
+        r"(?i)^(инфо|админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|глоразбан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
     return new_member

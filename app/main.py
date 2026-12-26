@@ -919,34 +919,26 @@ async def stats(c: CallbackQuery):
 # ===================== UTRONIX SCAM BASE =====================
 SCAM_CATEGORIES = ["Оплата без товара/услуги", "Подмена условий сделки", "Фишинг/кража аккаунта", "Другое"]
 
-def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, categories: str = "", avatar: bytes | None = None) -> bytes:
-    """Render a clean, precisely aligned UTRONIX SCAM BASE report card."""
-    w, h = 1200, 720
+def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, categories: str = "", avatar: bytes | None = None, profile_name: str = "", added_at: str = "", reviewer: str = "") -> bytes:
+    """Detailed UTRONIX account-intelligence card; unavailable facts stay explicitly unavailable."""
+    w, h = 1200, 900
     alert = status == "RECORD"
     accent = (255, 91, 112) if alert else (61, 220, 166)
-    bg = (7, 14, 22)
-    panel = (14, 27, 37)
-    border = (43, 64, 75)
-    muted = (151, 170, 184)
-    white = (241, 246, 249)
-
+    bg, panel, border = (7, 14, 22), (14, 27, 37), (43, 64, 75)
+    muted, white = (151, 170, 184), (241, 246, 249)
     im = Image.new("RGB", (w, h), bg)
     dr = ImageDraw.Draw(im)
-
     try:
         regular_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
         bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        regular = ImageFont.truetype(regular_path, 25)
+        regular = ImageFont.truetype(regular_path, 22)
         medium = ImageFont.truetype(regular_path, 21)
         small = ImageFont.truetype(regular_path, 17)
-        bold = ImageFont.truetype(bold_path, 43)
+        bold = ImageFont.truetype(bold_path, 42)
         brand = ImageFont.truetype(bold_path, 34)
-        value_font = ImageFont.truetype(bold_path, 31)
     except Exception:
-        regular = medium = small = bold = brand = value_font = ImageFont.load_default()
-
-    def fit_font(text: str, path: str, start: int, max_width: int, minimum: int = 20):
-        size = start
+        regular = medium = small = bold = brand = ImageFont.load_default()
+    def fit(text: str, path: str, size: int, max_width: int, minimum: int = 15):
         while size > minimum:
             font = ImageFont.truetype(path, size)
             box = dr.textbbox((0, 0), text, font=font)
@@ -954,97 +946,70 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
                 return font
             size -= 1
         return ImageFont.truetype(path, minimum)
-
-    # One precise frame only; no nested outlines or translucent white surfaces.
-    dr.rounded_rectangle((24, 24, 1176, 696), radius=38,
-                         fill=(9, 18, 27), outline=(48, 73, 82), width=2)
-
-    # Header
-    dr.text((82, 67), "UTRONIX", font=brand, fill=white)
-    dr.text((84, 116), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=muted)
+    dr.rounded_rectangle((24, 24, 1176, 876), radius=38, fill=(9, 18, 27), outline=(48, 73, 82), width=2)
+    dr.text((82, 62), "UTRONIX", font=brand, fill=white)
+    dr.text((84, 111), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=muted)
     pill_text = "ЗАПИСЬ НАЙДЕНА" if alert else "ПРОВЕРКА ПРОЙДЕНА"
-    pill = (790, 78, 1118, 130)
+    pill = (790, 76, 1118, 128)
     dr.rounded_rectangle(pill, radius=26, fill=(17, 43, 43), outline=accent, width=2)
     pb = dr.textbbox((0, 0), pill_text, font=small)
-    dr.text((pill[0] + (pill[2] - pill[0] - (pb[2] - pb[0])) / 2, 95),
-            pill_text, font=small, fill=(225, 246, 239))
-    dr.line((82, 164, 1118, 164), fill=border, width=2)
-
-    # Profile block: avatar and text share a fixed baseline/grid.
-    cx, cy, radius = 190, 315, 100
-    dr.ellipse((cx-radius-7, cy-radius-7, cx+radius+7, cy+radius+7),
-               outline=accent, width=5)
+    dr.text((pill[0] + (pill[2]-pill[0]-(pb[2]-pb[0]))/2, 93), pill_text, font=small, fill=(225, 246, 239))
+    dr.line((82, 158, 1118, 158), fill=border, width=2)
+    cx, cy, radius = 190, 300, 100
+    dr.ellipse((cx-radius-7, cy-radius-7, cx+radius+7, cy+radius+7), outline=accent, width=5)
     avatar_image = None
     if avatar:
         try:
             avatar_image = Image.open(io.BytesIO(avatar)).convert("RGB")
         except Exception:
-            avatar_image = None
+            pass
     if avatar_image:
         side = min(avatar_image.size)
-        left = (avatar_image.width - side) // 2
-        upper = (avatar_image.height - side) // 2
-        avatar_image = avatar_image.crop((left, upper, left + side, upper + side))
-        avatar_image = avatar_image.resize((radius * 2, radius * 2), Image.Resampling.LANCZOS)
-        mask = Image.new("L", (radius * 2, radius * 2), 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, radius * 2 - 1, radius * 2 - 1), fill=255)
-        im.paste(avatar_image, (cx - radius, cy - radius), mask)
+        left, top = (avatar_image.width-side)//2, (avatar_image.height-side)//2
+        avatar_image = avatar_image.crop((left, top, left+side, top+side)).resize((radius*2, radius*2), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (radius*2, radius*2), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, radius*2-1, radius*2-1), fill=255)
+        im.paste(avatar_image, (cx-radius, cy-radius), mask)
         dr = ImageDraw.Draw(im)
     else:
         dr.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=(24, 42, 54))
         initials = (target.lstrip("@").strip()[:2] or "TG").upper()
         ib = dr.textbbox((0, 0), initials, font=bold)
-        dr.text((cx - (ib[2]-ib[0])/2, cy - (ib[3]-ib[1])/2 - 4),
-                initials, font=bold, fill=white)
+        dr.text((cx-(ib[2]-ib[0])/2, cy-(ib[3]-ib[1])/2-4), initials, font=bold, fill=white)
     dr.ellipse((cx+59, cy+59, cx+85, cy+85), fill=accent, outline=bg, width=5)
-
-    dr.text((342, 235), "ПРОФИЛЬ", font=small, fill=muted)
-    name = (target or "Не указан").strip()
-    if len(name) > 30:
-        name = name[:29] + "…"
-    name_font = fit_font(name, bold_path, 43, 700, 25)
-    dr.text((342, 270), name, font=name_font, fill=white)
-    if telegram_id:
-        dr.text((344, 340), "TELEGRAM ID", font=small, fill=muted)
-        dr.text((344, 370), telegram_id[:30], font=medium, fill=(211, 224, 232))
-
-    # Three equal-height information cards on a strict 24 px grid.
-    card_y1, card_y2 = 455, 590
-    cards = [(82, card_y1, 405, card_y2),
-             (426, card_y1, 770, card_y2),
-             (791, card_y1, 1118, card_y2)]
-    for box in cards:
-        dr.rounded_rectangle(box, radius=18, fill=panel, outline=border, width=2)
-
+    dr.text((342, 218), "ПРОФИЛЬ", font=small, fill=muted)
+    shown_name = (profile_name or target or "Не указано").strip()
+    if len(shown_name) > 32:
+        shown_name = shown_name[:31] + "…"
+    dr.text((342, 252), shown_name, font=fit(shown_name, bold_path, 42, 720, 24), fill=white)
+    dr.text((344, 316), target[:45], font=medium, fill=(211, 224, 232))
+    id_text = ("TELEGRAM ID  ·  " + telegram_id) if telegram_id else "TELEGRAM ID  ·  не получен"
+    dr.text((344, 354), id_text[:55], font=small, fill=muted)
+    dr.rounded_rectangle((82, 430, 1118, 690), radius=20, fill=panel, outline=border, width=2)
+    dr.text((108, 454), "ЛИЧНОСТЬ", font=small, fill=muted)
+    dr.text((108, 492), "Имя профиля", font=small, fill=muted)
+    dr.text((108, 520), (profile_name or "Нет данных")[:48], font=medium, fill=white)
+    dr.text((610, 492), "Дата создания Telegram", font=small, fill=muted)
+    dr.text((610, 520), "Недоступна через Bot API", font=medium, fill=white)
+    dr.line((108, 562, 1092, 562), fill=border, width=2)
+    dr.text((108, 582), "СТАТУС В БАЗЕ", font=small, fill=muted)
     if alert:
-        dr.text((106, 475), "ОДОБРЕННЫХ ЗАПИСЕЙ", font=small, fill=muted)
-        dr.text((106, 514), str(count), font=value_font, fill=accent)
-        dr.text((450, 475), "СТАТУС БАЗЫ", font=small, fill=muted)
-        dr.text((450, 514), "ВНИМАНИЕ", font=value_font, fill=accent)
-        dr.text((815, 475), "КАТЕГОРИИ", font=small, fill=muted)
-        category_lines = (categories or "Не указаны").split(", ")
-        line_y = 512
-        for line in category_lines[:2]:
-            line = line.strip()
-            if len(line) > 24:
-                line = line[:23] + "…"
-            dr.text((815, line_y), line, font=medium, fill=white)
-            line_y += 29
+        dr.text((108, 615), "Подтверждённая модератором запись", font=medium, fill=accent)
+        dr.text((108, 650), "Категория: " + (categories or "Не указана")[:58], font=small, fill=white)
+        dr.text((610, 615), "Одобренных записей: " + str(count), font=medium, fill=white)
+        dr.text((610, 650), "Добавлено в базу: " + (added_at or "дата неизвестна"), font=small, fill=muted)
+        if reviewer:
+            dr.text((610, 674), "Проверил администратор: " + reviewer[:25], font=small, fill=muted)
     else:
-        dr.text((106, 475), "РЕЗУЛЬТАТ", font=small, fill=muted)
-        dr.text((106, 514), "0 совпадений", font=value_font, fill=accent)
-        dr.text((450, 475), "СТАТУС БАЗЫ", font=small, fill=muted)
-        dr.text((450, 514), "ЧИСТО", font=value_font, fill=accent)
-        dr.text((815, 475), "ВАЖНО", font=small, fill=muted)
-        dr.text((815, 510), "Нет одобренных", font=medium, fill=white)
-        dr.text((815, 540), "записей", font=medium, fill=white)
-
-    # Footer stays inside the frame with a clear separation from the cards.
-    dr.line((82, 625, 1118, 625), fill=border, width=2)
-    footer = "Результат поиска в UTRONIX SCAM BASE · Не является гарантией безопасности сделки"
-    footer_font = fit_font(footer, regular_path, 16, 1030, 13)
-    dr.text((84, 646), footer, font=footer_font, fill=muted)
-
+        dr.text((108, 615), "Одобренных записей не найдено", font=medium, fill=accent)
+        dr.text((108, 650), "Это не является гарантией безопасности сделки.", font=small, fill=white)
+        dr.text((610, 615), "Уровень риска: не рассчитывается", font=medium, fill=white)
+        dr.text((610, 650), "Данные доступны только из источников бота.", font=small, fill=muted)
+    dr.rounded_rectangle((82, 724, 1118, 812), radius=16, fill=(14, 27, 37), outline=border, width=2)
+    notice = ("ПОДТВЕРЖДЁННЫЙ РИСК — изучите доказательства и будьте осторожны." if alert else "Нет совпадений в базе. Проверяйте условия сделки самостоятельно.")
+    dr.text((108, 753), notice, font=fit(notice, regular_path, 21, 970, 16), fill=white)
+    dr.line((82, 832, 1118, 832), fill=border, width=2)
+    dr.text((84, 844), "UTRONIX SCAM BASE  ·  Информационная проверка, не юридическое заключение", font=small, fill=muted)
     out = io.BytesIO()
     im.save(out, format="PNG", optimize=True)
     return out.getvalue()
@@ -1157,10 +1122,10 @@ async def scam_lookup(m: Message, raw: str):
     kind, value, label = parsed
     async with db.pool.acquire() as conn:
         if kind == "id":
-            rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE sr.target_id=$1 ORDER BY sr.created_at DESC""", value)
+            rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type,rep.reviewed_by,rep.reviewed_at FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE sr.target_id=$1 ORDER BY sr.created_at DESC""", value)
             identity = await conn.fetchrow("SELECT user_id,username,first_name FROM users WHERE user_id=$1", value)
         else:
-            rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE lower(sr.target_username)=$1 ORDER BY sr.created_at DESC""", value)
+            rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type,rep.reviewed_by,rep.reviewed_at FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE lower(sr.target_username)=$1 ORDER BY sr.created_at DESC""", value)
             identity = await conn.fetchrow("SELECT user_id,username,first_name FROM users WHERE lower(username)=$1 ORDER BY created_at DESC LIMIT 1", value)
     target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
 
@@ -1194,25 +1159,38 @@ async def scam_lookup(m: Message, raw: str):
         '<tg-emoji emoji-id="5240353678761679233">⚡️</tg-emoji>'
         '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji>'
     )
+    profile_name = (identity["first_name"] if identity and identity["first_name"] else "")
+    known_target_id = (str(value) if kind == "id" else
+                       str(rows[0]["target_id"]) if rows and rows[0]["target_id"] else
+                       str(identity["user_id"]) if identity and identity["user_id"] else "")
     if rows:
         cats = ", ".join(dict.fromkeys(r["category"] for r in rows if r["category"]))
-        card = scam_card("RECORD", target, str(value) if kind == "id" else (str(rows[0]["target_id"] or "") if rows else ""), len(rows), cats, avatar=avatar)
+        latest = rows[0]
+        added_at = latest["created_at"].astimezone(TZ).strftime("%d.%m.%Y") if latest["created_at"] else ""
+        reviewer = str(latest["reviewed_by"]) if latest["reviewed_by"] else ""
+        card = scam_card("RECORD", target, known_target_id, len(rows), cats, avatar=avatar, profile_name=profile_name, added_at=added_at, reviewer=reviewer)
         caption = (
             warning_banner + '\n'
-            '<tg-emoji emoji-id="6208428784610189903">🇸🇻</tg-emoji> В базе есть проверенная запись\n'
+            '<tg-emoji emoji-id="6208428784610189903">🇸🇻</tg-emoji> <b>В базе есть проверенная запись</b>\n'
+            f'Имя: {html.escape(profile_name or "нет данных")}\n'
             f'Профиль: {html.escape(target)}\n'
-            f'Одобренных записей: {len(rows)}\n'
-            f'Категории: {html.escape(cats or "—")}<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji>\n\n'
-            'Это сведения из базы UTRONIX SCAM BASE, а не юридическое заключение.'
+            f'Telegram ID: <code>{html.escape(known_target_id or "не получен")}</code>\n'
+            f'Одобренных записей: <b>{len(rows)}</b>\n'
+            f'Причины: {html.escape(cats or "не указаны")}\n'
+            f'Последнее добавление: {html.escape(added_at or "дата неизвестна")}\n'
+            f'Проверил администратор ID: <code>{html.escape(reviewer or "не указан")}</code>\n\n'
+            'Изучите приложенные доказательства. Сведения отражают записи базы, а не юридическое заключение.'
             '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
         )
     else:
-        card = scam_card("CLEAN", target, str(value) if kind == "id" else "", avatar=avatar)
+        card = scam_card("CLEAN", target, known_target_id, avatar=avatar, profile_name=profile_name)
         caption = (
             warning_banner + '\n'
-            '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Совпадений не найдено\n'
-            f'Профиль: {html.escape(target)}\n\n'
-            'Это означает только отсутствие одобренных записей в нашей базе, а не гарантию безопасности.'
+            '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> <b>Совпадений не найдено</b>\n'
+            f'Имя: {html.escape(profile_name or "нет данных")}\n'
+            f'Профиль: {html.escape(target)}\n'
+            f'Telegram ID: <code>{html.escape(known_target_id or "не получен")}</code>\n\n'
+            'В базе нет одобренных записей. Дата создания Telegram и числовой рейтинг риска через Bot API недоступны. Это не гарантия безопасности сделки.'
             '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
         )
     await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"), caption=caption)

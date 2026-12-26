@@ -230,13 +230,18 @@ async def claim_first_admin(user_id: int) -> bool:
             n = await c.fetchval('SELECT count(*) FROM admins')
             if n == 0:
                 await c.execute('INSERT INTO admins(user_id) VALUES($1) ON CONFLICT DO NOTHING', user_id)
+                await c.execute("""INSERT INTO admin_roles(user_id,rank,added_by)
+                    VALUES($1,'owner',$1) ON CONFLICT(user_id) DO NOTHING""", user_id)
                 return await c.fetchval('SELECT EXISTS(SELECT 1 FROM admins WHERE user_id=$1)', user_id)
     return False
 
 async def add_env_admins(ids: list[int]):
     if ids:
         async with pool.acquire() as c:
-            await c.executemany('INSERT INTO admins(user_id) VALUES($1) ON CONFLICT DO NOTHING', [(x,) for x in ids])
+            async with c.transaction():
+                await c.executemany('INSERT INTO admins(user_id) VALUES($1) ON CONFLICT DO NOTHING', [(x,) for x in ids])
+                await c.executemany("""INSERT INTO admin_roles(user_id,rank,added_by)
+                    VALUES($1,'owner',$1) ON CONFLICT(user_id) DO NOTHING""", [(x,) for x in ids])
 
 async def has_access(user_id: int) -> bool:
     if await is_admin(user_id): return True
@@ -317,5 +322,5 @@ async def is_scam_admin(user_id: int) -> bool:
 
 async def scam_admin_ids() -> list[int]:
     async with pool.acquire() as c:
-        rows = await c.fetch('SELECT user_id FROM admins UNION SELECT user_id FROM scam_admins ORDER BY user_id')
+        rows = await c.fetch('SELECT user_id FROM admins UNION SELECT user_id FROM scam_admins UNION SELECT user_id FROM admin_roles ORDER BY user_id')
         return [int(row['user_id']) for row in rows]

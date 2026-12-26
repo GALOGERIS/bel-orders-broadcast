@@ -80,7 +80,7 @@ _MODERATION_QUOTES = {
 
 def _quote(action: str) -> str:
     phrase = _MODERATION_QUOTES.get(action)
-    return f"\\n\\n<blockquote>“{phrase}”</blockquote>" if phrase else ""
+    return f"\n\n<blockquote>“{phrase}”</blockquote>" if phrase else ""
 
 
 def register_moderation(dp, bot, db):

@@ -102,4 +102,14 @@ async def mark_invoice_paid(invoice_id: int, tx_hash: str, tx_lt: str):
 
 async def set_access(user_id: int, enabled: bool):
     async with pool.acquire() as c:
-        await c.execute("INSERT INTO users(user_id,access_granted,granted_at) VALUES($1,$2,CASE WHEN $2 THEN now() ELSE NULL END) ON CONFLICT(user_id) DO UPDATE SET access_granted=$2,granted_at=CASE WHEN $2 THEN COALESCE(users.granted_at,now()) ELSE users.granted_at END", user_id, enabled)
+        async with c.transaction():
+            await c.execute(
+                "INSERT INTO users(user_id,access_granted,granted_at) VALUES($1,$2,CASE WHEN $2 THEN now() ELSE NULL END) "
+                "ON CONFLICT(user_id) DO UPDATE SET access_granted=$2,granted_at=CASE WHEN $2 THEN COALESCE(users.granted_at,now()) ELSE users.granted_at END",
+                user_id, enabled
+            )
+            if not enabled:
+                await c.execute(
+                    "UPDATE campaigns SET status='completed' WHERE owner_user_id=$1 AND status IN ('active','paused')",
+                    user_id
+                )

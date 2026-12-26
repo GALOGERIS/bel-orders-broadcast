@@ -107,7 +107,7 @@ def register_moderation(dp, bot, db):
         if globally_banned:
             try:
                 await bot.ban_chat_member(event.chat.id, new.user.id)
-                await bot.send_message(event.chat.id, "<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Участник заблокирован по глобальному списку UTRONIX.")
+                await bot.send_message(event.chat.id, "<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Участник заблокирован по глобальному списку UTRONIX.")
             except Exception:
                 log.exception("Global ban enforcement failed chat=%s user=%s", event.chat.id, new.user.id)
             return
@@ -116,7 +116,7 @@ def register_moderation(dp, bot, db):
         try:
             await bot.restrict_chat_member(event.chat.id, new.user.id, permissions=ChatPermissions(can_send_messages=False))
             kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Я не бот", callback_data=f"modcaptcha:{new.user.id}:{event.chat.id}")
+                InlineKeyboardButton(text="<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Я не бот", callback_data=f"modcaptcha:{new.user.id}:{event.chat.id}")
             ]])
             await bot.send_message(event.chat.id,
                 f"👋 {html.escape(new.user.full_name)}, подтвердите, что вы человек, в течение 2 минут.", reply_markup=kb)
@@ -124,7 +124,7 @@ def register_moderation(dp, bot, db):
             member = await bot.get_chat_member(event.chat.id, new.user.id)
             if member.status == "restricted":
                 await bot.ban_chat_member(event.chat.id, new.user.id)
-                await bot.send_message(event.chat.id, "<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Участник не прошёл проверку и был удалён.")
+                await bot.send_message(event.chat.id, "<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Участник не прошёл проверку и был удалён.")
         except Exception:
             log.exception("Captcha failed chat=%s user=%s", event.chat.id, new.user.id)
 
@@ -141,7 +141,7 @@ def register_moderation(dp, bot, db):
                 can_send_photos=True, can_send_videos=True, can_send_video_notes=True,
                 can_send_voice_notes=True, can_send_polls=True, can_send_other_messages=True,
                 can_add_web_page_previews=True))
-            await c.message.edit_text("<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Проверка пройдена. Добро пожаловать!")
+            await c.message.edit_text("<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Проверка пройдена. Добро пожаловать!")
             await c.answer("Готово")
         except Exception:
             await c.answer("Не удалось снять ограничения.", show_alert=True)
@@ -193,7 +193,7 @@ def register_moderation(dp, bot, db):
                                 log.exception("Automod mute failed chat=%s user=%s", event.chat.id, event.from_user.id)
                         try:
                             await bot.send_message(event.chat.id,
-                                f"<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Сообщение удалено: {violation}. Предупреждений: {count}/{settings['warn_limit']}.")
+                                f"<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Сообщение удалено: {violation}. Предупреждений: {count}/{settings['warn_limit']}.")
                         except Exception:
                             pass
             except Exception:
@@ -218,19 +218,19 @@ def register_moderation(dp, bot, db):
             actor_rank = await db.admin_rank(m.from_user.id)
             if args[0].lower() == "список":
                 if not actor_rank:
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Нет доступа.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Нет доступа.")
                 rows = await db.list_admin_roles()
                 lines = ["<b>Команда UTRONIX</b>"]
                 for row in rows:
                     name = ("@" + row["username"]) if row["username"] else (row["first_name"] or str(row["user_id"]))
-                    rank_icons = {"owner": '<tg-emoji emoji-id="5307554373457440075">💎</tg-emoji>', "deputy": '<tg-emoji emoji-id="6208265077636734644">🤝</tg-emoji>', "senior": '<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji>', "admin": '<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji>', "moderator": '<tg-emoji emoji-id="6208463367686856292">📢</tg-emoji>'}
+                    rank_icons = {"owner": '<tg-emoji emoji-id=\"5307554373457440075\">💎</tg-emoji>', "deputy": '<tg-emoji emoji-id=\"6208265077636734644\">🤝</tg-emoji>', "senior": '<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji>', "admin": '<tg-emoji emoji-id=\"6208637408351625817\">💼</tg-emoji>', "moderator": '<tg-emoji emoji-id=\"6208463367686856292\">📢</tg-emoji>'}
                     lines.append(f"{rank_icons.get(row['rank'], '')} <b>{db.ADMIN_RANK_LABELS[row['rank']]}</b> — {html.escape(name)} (<code>{row['user_id']}</code>)")
                 return await m.reply("\n".join(lines) if len(lines) > 1 else "Список администраторов пуст.")
             if args[0].lower() == "добавить":
                 if len(args) < 3 and not m.reply_to_message:
                     return await m.reply("Формат: Админ добавить @username ранг (или ответом на сообщение: Админ добавить ранг).\nРанги: заместитель, старший, администратор, модератор.")
                 if not actor_rank:
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Управлять администраторами может только владелец, заместитель или старший администратор.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Управлять администраторами может только владелец, заместитель или старший администратор.")
                 aliases = {"владелец":"owner","заместитель":"deputy","зам":"deputy","старший":"senior","старший_администратор":"senior","администратор":"admin","админ":"admin","модератор":"moderator","модер":"moderator"}
                 rank = aliases.get(args[-1].lower())
                 target_args = args[1:-1]
@@ -240,21 +240,21 @@ def register_moderation(dp, bot, db):
                 if not rank:
                     return await m.reply("Неизвестный ранг. Доступны: заместитель, старший, администратор, модератор.")
                 if rank == "owner":
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Назначить владельца можно только вручную в базе. Защита от передачи владения.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Назначить владельца можно только вручную в базе. Защита от передачи владения.")
                 if db.ADMIN_RANKS[rank] >= db.ADMIN_RANKS[actor_rank]:
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Нельзя назначить ранг равный или выше собственного.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Нельзя назначить ранг равный или выше собственного.")
                 current = await db.admin_rank(target_id)
                 if current == "owner":
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Владельца нельзя изменить.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Владельца нельзя изменить.")
                 await db.set_admin_role(target_id, rank, m.from_user.id)
                 await db.register_user(target_id, username, "")
                 await db.log_event(m.from_user.id,"admin_role_assigned","admin",str(target_id),{"rank":rank})
-                return await m.reply(f"<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Пользователь <code>{target_id}</code> добавлен: <b>{db.ADMIN_RANK_LABELS[rank]}</b>. Доступ сразу открыт к модерации групп и SCAM BASE.")
+                return await m.reply(f"<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Пользователь <code>{target_id}</code> добавлен: <b>{db.ADMIN_RANK_LABELS[rank]}</b>. Доступ сразу открыт к модерации групп и SCAM BASE.")
             if args[0].lower() == "снять":
                 if len(args) < 2 and not m.reply_to_message:
                     return await m.reply("Формат: Админ снять @username (или ответом на сообщение: Админ снять)")
                 if not actor_rank:
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Нет доступа.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Нет доступа.")
                 target_id, username, _ = await _resolve_target(m, args[1:], db)
                 if not target_id:
                     return await m.reply("Не удалось определить пользователя.")
@@ -262,18 +262,18 @@ def register_moderation(dp, bot, db):
                 if not target_rank:
                     return await m.reply("Этот пользователь не является администратором.")
                 if target_rank == "owner" or db.ADMIN_RANKS[actor_rank] <= db.ADMIN_RANKS[target_rank]:
-                    return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Нельзя снять администратора с равным или более высоким рангом.")
+                    return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Нельзя снять администратора с равным или более высоким рангом.")
                 await db.remove_admin_role(target_id)
                 await db.log_event(m.from_user.id,"admin_role_removed","admin",str(target_id),{"old_rank":target_rank})
-                return await m.reply(f"<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Права администратора сняты с <code>{target_id}</code> во всех разделах.")
+                return await m.reply(f"<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Права администратора сняты с <code>{target_id}</code> во всех разделах.")
             return await m.reply("Неизвестная команда. Используйте: Админ список / добавить / снять.")
         if m.chat.type not in ("group", "supergroup") and not global_cmd:
             return
         if global_cmd:
             if not await db.is_admin(m.from_user.id):
-                return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Глобальная модерация доступна владельцу, заместителю и старшему администратору.")
+                return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Глобальная модерация доступна владельцу, заместителю и старшему администратору.")
         elif not (await _is_chat_admin(bot, m.chat.id, m.from_user.id) or await db.has_admin_role(m.from_user.id)):
-            return await m.reply("<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Команда доступна администраторам этой группы и команде UTRONIX.")
+            return await m.reply("<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Команда доступна администраторам этой группы и команде UTRONIX.")
 
         if command == "модерация":
             if not args or args[0].lower() not in ("включить", "выключить"):
@@ -286,7 +286,7 @@ def register_moderation(dp, bot, db):
                 await conn.execute("""INSERT INTO group_moderation_settings(chat_id,enabled) VALUES($1,$2)
                     ON CONFLICT(chat_id) DO UPDATE SET enabled=$2,updated_at=now()""", m.chat.id, enabled)
             await _log(db, m.from_user.id, "moderation_toggle", m.chat.id, 0, extra={"enabled": enabled})
-            return await m.reply("<tg-emoji emoji-id="6208732198279847906">⚙️</tg-emoji> Модерация " + ("включена." if enabled else "выключена.") +
+            return await m.reply("<tg-emoji emoji-id=\"6208732198279847906\">⚙️</tg-emoji> Модерация " + ("включена." if enabled else "выключена.") +
                                  " Настройки: Антиссылки включить, Антифлуд включить, Капча включить.")
         if command in ("антиссылки", "антифлуд", "капча"):
             if not args or args[0].lower() not in ("включить", "выключить"):
@@ -357,7 +357,7 @@ def register_moderation(dp, bot, db):
                     failures.append(str(exc)[:150])
             await _log(db, m.from_user.id, "global_unban", 0, target_id, "Снятие глобальной блокировки",
                        {"success": success, "failed": len(failures)})
-            return await m.reply(f"<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Активная запись удалена из SCAM BASE; история решения сохранена.")
+            return await m.reply(f"<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Активная запись удалена из SCAM BASE; история решения сохранена.")
 
         if not target_id:
             return await m.reply("Укажите @username или Telegram ID либо ответьте командой на сообщение пользователя.")
@@ -370,7 +370,7 @@ def register_moderation(dp, bot, db):
             if command == "бан":
                 await bot.ban_chat_member(m.chat.id, target_id); result = "🔨 Пользователь заблокирован."
             elif command == "разбан":
-                await bot.unban_chat_member(m.chat.id, target_id, only_if_banned=True); result = "<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Блокировка снята."
+                await bot.unban_chat_member(m.chat.id, target_id, only_if_banned=True); result = "<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Блокировка снята."
             elif command == "кик":
                 await bot.ban_chat_member(m.chat.id, target_id)
                 await bot.unban_chat_member(m.chat.id, target_id, only_if_banned=True)
@@ -383,14 +383,14 @@ def register_moderation(dp, bot, db):
                 until = datetime.now(timezone.utc) + timedelta(seconds=seconds)
                 await bot.restrict_chat_member(m.chat.id, target_id,
                     permissions=ChatPermissions(can_send_messages=False), until_date=until)
-                result = "<tg-emoji emoji-id="5375410054960795477">🔉</tg-emoji> Мут до " + until.astimezone().strftime("%d.%m.%Y %H:%M")
+                result = "<tg-emoji emoji-id=\"5375410054960795477\">🔉</tg-emoji> Мут до " + until.astimezone().strftime("%d.%m.%Y %H:%M")
             elif command == "размут":
                 await bot.restrict_chat_member(m.chat.id, target_id, permissions=ChatPermissions(
                     can_send_messages=True, can_send_audios=True, can_send_documents=True,
                     can_send_photos=True, can_send_videos=True, can_send_video_notes=True,
                     can_send_voice_notes=True, can_send_polls=True, can_send_other_messages=True,
                     can_add_web_page_previews=True))
-                result = "<tg-emoji emoji-id="5375410054960795477">🔉</tg-emoji> Ограничения сняты."
+                result = "<tg-emoji emoji-id=\"5375410054960795477\">🔉</tg-emoji> Ограничения сняты."
             elif command == "варн":
                 async with db.pool.acquire() as conn:
                     await conn.execute("INSERT INTO moderation_warnings(chat_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",
@@ -398,7 +398,7 @@ def register_moderation(dp, bot, db):
                     count = await conn.fetchval("SELECT count(*) FROM moderation_warnings WHERE chat_id=$1 AND user_id=$2 AND active=TRUE",
                                                 m.chat.id, target_id)
                     limit = await conn.fetchval("SELECT warn_limit FROM group_moderation_settings WHERE chat_id=$1", m.chat.id) or 3
-                result = f"<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> Предупреждение {count}/{limit}."
+                result = f"<tg-emoji emoji-id=\"5258382581375723416\">❗️</tg-emoji> Предупреждение {count}/{limit}."
                 if count >= limit:
                     await bot.restrict_chat_member(m.chat.id, target_id,
                         permissions=ChatPermissions(can_send_messages=False),
@@ -410,7 +410,7 @@ def register_moderation(dp, bot, db):
                                               m.chat.id, target_id)
                     if row:
                         await conn.execute("UPDATE moderation_warnings SET active=FALSE WHERE id=$1", row["id"])
-                result = "<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Предупреждение снято." if row else "Активных предупреждений нет."
+                result = "<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Предупреждение снято." if row else "Активных предупреждений нет."
             else:
                 return
             await _log(db, m.from_user.id, command, m.chat.id, target_id, reason, {"username": username})

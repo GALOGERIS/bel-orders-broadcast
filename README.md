@@ -20,7 +20,7 @@ UTRONIX PULSE is a Telegram publishing platform with recurring campaigns, channe
 ## TON deal workflow
 - Start a deal with the text command `сделка @username` (or `/deal @username`). The creator is the buyer/payer; the mentioned user is the seller.
 - The deal is exclusively for TON. Both participants confirm the terms before a unique payment comment and Tonkeeper invoice are generated.
-- The buyer sends the exact TON amount to the separately configured `DEALS_TON_WALLET`. The background watcher checks that deal wallet's destination, exact nanoTON amount, unique comment, and transaction hash against Toncenter data. `TON_WALLET` remains reserved for lifetime-access payments and is not changed by the deal-wallet setting. Only a verified incoming transaction changes the deal to `secured`.
+- The buyer sends the exact TON amount to the configured `DEALS_TON_WALLET`. The background watcher checks that deal wallet's destination, exact nanoTON amount, unique comment, and transaction hash against Toncenter data. `TON_WALLET` and `DEALS_TON_WALLET` may be set to the same receiving address. Only a verified incoming transaction changes the deal to `secured`.
 - The deal card shows gross amount, commission percentage/amount, and seller net. Administrators configure the commission with `/dealcommission 3` (0–100%). The percentage is locked into each deal when it is created.
 - After payment, the seller marks delivery and the buyer confirms receipt. The deal then enters `completed_pending_payout`; the commission and seller net are recorded and administrators are notified.
 - Important custody limitation: incoming funds are received by the configured admin wallet. The bot currently verifies deposits and calculates the commission, but does not sign outgoing TON transfers or automatically pay the seller. A public wallet address is not enough to send funds; secure outgoing settlement requires a dedicated signing wallet and private key/seed stored only on the VPS. Until that is configured and implemented, payouts must not be represented as sent.
@@ -59,7 +59,7 @@ UTRONIX PULSE is a Telegram publishing platform with recurring campaigns, channe
 Add to the server `.env`:
 ```env
 TON_WALLET=UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG
-DEALS_TON_WALLET=UQAR6FdIynscc8yqnIFTFYLrQLD6_oBg3JjuRpmlxa5eQ7Fb
+DEALS_TON_WALLET=UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG
 TONCENTER_API_KEY=YOUR_TONCENTER_API_KEY
 TONCENTER_URL=https://toncenter.com/api/v2
 ```

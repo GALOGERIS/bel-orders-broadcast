@@ -918,53 +918,59 @@ async def stats(c: CallbackQuery):
 SCAM_CATEGORIES = ["Оплата без товара/услуги", "Подмена условий сделки", "Фишинг/кража аккаунта", "Другое"]
 
 def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, categories: str = "", avatar: bytes | None = None) -> bytes:
-    """Render a premium dark glassmorphism SCAM BASE card."""
+    """Render a high-contrast dark UTRONIX SCAM BASE card."""
     w, h = 1200, 720
     alert = status == "RECORD"
-    accent = (255, 91, 112) if alert else (78, 231, 173)
+    accent = (255, 91, 112) if alert else (67, 231, 174)
     im = Image.new("RGB", (w, h))
     px = im.load()
-    top, bottom = (8, 13, 24), (10, 25, 30)
+    top, bottom = (7, 12, 21), (8, 25, 29)
     for y in range(h):
         t = y / max(1, h - 1)
-        color = tuple(int(top[i] * (1-t) + bottom[i] * t) for i in range(3))
+        color = tuple(int(top[i] * (1 - t) + bottom[i] * t) for i in range(3))
         for x in range(w):
             px[x, y] = color
+
+    # Subtle ambient glow, blended onto RGB so Telegram/Pillow never turns
+    # transparent glass layers into opaque white surfaces.
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((720, -220, 1390, 430), fill=(*accent, 78))
-    gd.ellipse((-260, 390, 510, 1040), fill=(42, 116, 160, 62))
-    glow = glow.filter(ImageFilter.GaussianBlur(105))
-    im = Image.alpha_composite(im.convert("RGBA"), glow)
+    gd.ellipse((760, -250, 1390, 390), fill=(*accent, 34))
+    gd.ellipse((-300, 390, 430, 1050), fill=(31, 126, 111, 28))
+    glow = glow.filter(ImageFilter.GaussianBlur(115))
+    im = Image.alpha_composite(im.convert("RGBA"), glow).convert("RGB")
     dr = ImageDraw.Draw(im)
+
     try:
         regular = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 27)
-        medium = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 23)
+        medium = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
         bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 43)
         brand = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
         small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 19)
+        tiny = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16)
     except Exception:
-        regular = medium = bold = brand = small = ImageFont.load_default()
-    # Draw translucent glass surfaces on a separate layer, then blend them onto the opaque background.
-    glass = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glass)
-    gd.rounded_rectangle((24, 24, w-24, h-24), radius=42, fill=(255, 255, 255, 13), outline=(255, 255, 255, 58), width=2)
-    gd.rounded_rectangle((48, 48, w-48, h-48), radius=34, fill=(8, 15, 25, 112), outline=(255, 255, 255, 25), width=2)
+        regular = medium = bold = brand = small = tiny = ImageFont.load_default()
+
+    # Dark frame and solid dark-glass panels: no white/low-contrast cards.
+    dr.rounded_rectangle((24, 24, w - 24, h - 24), radius=42,
+                         fill=(10, 20, 28), outline=(43, 82, 79), width=3)
+    dr.rounded_rectangle((48, 48, w - 48, h - 48), radius=34,
+                         fill=(8, 15, 25), outline=(39, 67, 72), width=2)
+    dr.text((82, 72), "UTRONIX", font=brand, fill=(246, 250, 255))
+    dr.text((84, 119), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=(151, 174, 190))
+    dr.line((82, 164, 1118, 164), fill=(54, 79, 87), width=2)
+
     pill_text = "ПРОВЕРЕННАЯ ЗАПИСЬ" if alert else "ПРОВЕРКА ПРОЙДЕНА"
-    pill_box = (790, 78, 1110, 128)
-    gd.rounded_rectangle(pill_box, radius=24, fill=(*accent, 30), outline=(*accent, 150), width=2)
-    gd.line((82, 164, 1118, 164), fill=(255, 255, 255, 38), width=2)
+    pill_box = (790, 78, 1110, 130)
+    dr.rounded_rectangle(pill_box, radius=25, fill=(18, 54, 49), outline=accent, width=2)
+    bbox = dr.textbbox((0, 0), pill_text, font=tiny)
+    pill_w = bbox[2] - bbox[0]
+    dr.text((pill_box[0] + (pill_box[2] - pill_box[0] - pill_w) / 2, 94),
+            pill_text, font=tiny, fill=(218, 255, 241))
+
     cx, cy, radius = 190, 342, 112
-    gd.ellipse((cx-radius-8, cy-radius-8, cx+radius+8, cy+radius+8), fill=(*accent, 34), outline=(*accent, 205), width=4)
-    for box in [(82, 455, 405, 590), (426, 455, 770, 590), (791, 455, 1118, 590)]:
-        gd.rounded_rectangle(box, radius=22, fill=(255, 255, 255, 15), outline=(255, 255, 255, 48), width=2)
-    gd.line((82, 625, 1118, 625), fill=(255, 255, 255, 34), width=2)
-    im = Image.alpha_composite(im, glass)
-    dr = ImageDraw.Draw(im)
-    dr.text((82, 72), "UTRONIX", font=brand, fill=(246, 250, 255, 255))
-    dr.text((84, 119), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=(154, 174, 192, 255))
-    bbox = dr.textbbox((0, 0), pill_text, font=small)
-    dr.text((pill_box[0] + (pill_box[2]-pill_box[0]-(bbox[2]-bbox[0]))/2, 92), pill_text, font=small, fill=(*accent, 255))
+    dr.ellipse((cx-radius-9, cy-radius-9, cx+radius+9, cy+radius+9),
+               fill=(10, 27, 31), outline=accent, width=7)
     avatar_image = None
     if avatar:
         try:
@@ -973,42 +979,58 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
             avatar_image = None
     if avatar_image:
         side = min(avatar_image.size)
-        left, top_crop = (avatar_image.width-side)//2, (avatar_image.height-side)//2
-        avatar_image = avatar_image.crop((left, top_crop, left+side, top_crop+side)).resize((radius*2, radius*2), Image.Resampling.LANCZOS)
-        mask = Image.new("L", (radius*2, radius*2), 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, radius*2-1, radius*2-1), fill=255)
-        im.paste(avatar_image, (cx-radius, cy-radius), mask)
+        left = (avatar_image.width - side) // 2
+        top_crop = (avatar_image.height - side) // 2
+        avatar_image = avatar_image.crop((left, top_crop, left + side, top_crop + side))
+        avatar_image = avatar_image.resize((radius * 2, radius * 2), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (radius * 2, radius * 2), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, radius * 2 - 1, radius * 2 - 1), fill=255)
+        im.paste(avatar_image, (cx - radius, cy - radius), mask)
         dr = ImageDraw.Draw(im)
     else:
-        dr.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=(29, 48, 62, 255), outline=(255, 255, 255, 80), width=2)
+        dr.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=(25, 43, 54))
         initials = (target.lstrip("@").strip()[:2] or "TG").upper()
         ib = dr.textbbox((0, 0), initials, font=bold)
-        dr.text((cx-(ib[2]-ib[0])/2, cy-(ib[3]-ib[1])/2-5), initials, font=bold, fill=(235, 245, 250, 255))
-    dr.ellipse((cx+62, cy+62, cx+94, cy+94), fill=(*accent, 255), outline=(10, 18, 28, 255), width=5)
-    dr.text((345, 226), "ПРОФИЛЬ", font=small, fill=(135, 160, 180, 255))
-    dr.text((342, 264), (target or "Не указан")[:42], font=bold, fill=(248, 250, 255, 255))
-    if telegram_id:
-        dr.text((346, 329), "TELEGRAM ID", font=small, fill=(135, 160, 180, 255))
-        dr.text((346, 361), telegram_id[:30], font=regular, fill=(215, 226, 236, 255))
-    if alert:
-        dr.text((108, 475), "ОДОБРЕННЫХ ЗАПИСЕЙ", font=small, fill=(155, 175, 192, 255))
-        dr.text((108, 514), str(count), font=bold, fill=(*accent, 255))
-        dr.text((452, 475), "СТАТУС БАЗЫ", font=small, fill=(155, 175, 192, 255))
-        dr.text((452, 518), "ВНИМАНИЕ", font=regular, fill=(*accent, 255))
-        dr.text((817, 475), "КАТЕГОРИИ", font=small, fill=(155, 175, 192, 255))
-        dr.text((817, 518), (categories or "Не указаны")[:27], font=medium, fill=(235, 241, 247, 255))
-    else:
-        dr.text((108, 475), "РЕЗУЛЬТАТ", font=small, fill=(155, 175, 192, 255))
-        dr.text((108, 518), "0 совпадений", font=regular, fill=(*accent, 255))
-        dr.text((452, 475), "СТАТУС БАЗЫ", font=small, fill=(155, 175, 192, 255))
-        dr.text((452, 518), "ЧИСТО", font=regular, fill=(*accent, 255))
-        dr.text((817, 475), "ВАЖНО", font=small, fill=(155, 175, 192, 255))
-        dr.text((817, 518), "Нет одобренных записей", font=medium, fill=(235, 241, 247, 255))
-    dr.text((84, 646), "Результат поиска в UTRONIX SCAM BASE · Не является гарантией безопасности сделки", font=small, fill=(145, 164, 181, 255))
-    out = io.BytesIO()
-    im.convert("RGB").save(out, format="PNG", optimize=True)
-    return out.getvalue()
+        dr.text((cx - (ib[2]-ib[0])/2, cy - (ib[3]-ib[1])/2 - 5),
+                initials, font=bold, fill=(238, 247, 250))
+    dr.ellipse((cx+62, cy+62, cx+94, cy+94), fill=accent, outline=(8, 15, 25), width=6)
 
+    dr.text((345, 226), "ПРОФИЛЬ", font=small, fill=(143, 166, 183))
+    name = (target or "Не указан")[:30]
+    dr.text((342, 264), name, font=bold, fill=(248, 250, 255))
+    if telegram_id:
+        dr.text((346, 329), "TELEGRAM ID", font=tiny, fill=(143, 166, 183))
+        dr.text((346, 357), telegram_id[:30], font=regular, fill=(218, 231, 239))
+
+    boxes = [(82, 455, 405, 590), (426, 455, 770, 590), (791, 455, 1118, 590)]
+    for box in boxes:
+        dr.rounded_rectangle(box, radius=22, fill=(14, 29, 38), outline=(43, 72, 78), width=2)
+
+    if alert:
+        dr.text((108, 475), "ОДОБРЕННЫХ ЗАПИСЕЙ", font=tiny, fill=(157, 181, 194))
+        dr.text((108, 511), str(count), font=bold, fill=accent)
+        dr.text((452, 475), "СТАТУС БАЗЫ", font=tiny, fill=(157, 181, 194))
+        dr.text((452, 511), "ВНИМАНИЕ", font=regular, fill=accent)
+        dr.text((817, 475), "КАТЕГОРИИ", font=tiny, fill=(157, 181, 194))
+        cat_text = categories or "Не указаны"
+        if len(cat_text) > 24:
+            cat_text = cat_text[:22] + "…"
+        dr.text((817, 514), cat_text, font=medium, fill=(235, 243, 247))
+    else:
+        dr.text((108, 475), "РЕЗУЛЬТАТ", font=tiny, fill=(157, 181, 194))
+        dr.text((108, 511), "0 совпадений", font=regular, fill=accent)
+        dr.text((452, 475), "СТАТУС БАЗЫ", font=tiny, fill=(157, 181, 194))
+        dr.text((452, 511), "ЧИСТО", font=regular, fill=accent)
+        dr.text((817, 475), "ВАЖНО", font=tiny, fill=(157, 181, 194))
+        dr.text((817, 510), "Нет одобренных", font=medium, fill=(235, 243, 247))
+        dr.text((817, 540), "записей", font=medium, fill=(235, 243, 247))
+
+    dr.line((82, 625, 1118, 625), fill=(54, 79, 87), width=2)
+    footer = "Результат поиска в UTRONIX SCAM BASE · Не является гарантией безопасности сделки"
+    dr.text((84, 646), footer, font=tiny, fill=(151, 174, 190))
+    out = io.BytesIO()
+    im.save(out, format="PNG", optimize=True)
+    return out.getvalue()
 
 async def scam_avatar(user_id: int | None) -> bytes | None:
     """Fetch Telegram profile photo when the target's numeric ID is known."""

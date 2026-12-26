@@ -532,10 +532,14 @@ async def campaigns(c: CallbackQuery):
             f'• Успешно отправлено: {r["sent_count"]}\n'
             f'• Ошибок отправки: {r["failed_count"]}'
         )
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить', callback_data=f'toggle:{r["id"]}'),
-            InlineKeyboardButton(text='🗑 Завершить', callback_data=f'stop:{r["id"]}')
-        ]]) if r['status'] in ('active', 'paused') else None
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить', callback_data=f'toggle:{r["id"]}'),
+             InlineKeyboardButton(text='🗑 Завершить', callback_data=f'stop:{r["id"]}')],
+            [InlineKeyboardButton(text='✏️ Изменить частоту и срок', callback_data=f'edit:{r["id"]}'),
+             InlineKeyboardButton(text='🧩 Сохранить шаблон', callback_data=f'templatesave:{r["id"]}')]
+        ]) if r['status'] in ('active', 'paused') else InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🧩 Сохранить шаблон', callback_data=f'templatesave:{r["id"]}')]
+        ])
         await c.message.answer(text, reply_markup=kb)
     await c.answer()
 
@@ -563,6 +567,179 @@ async def stop(c: CallbackQuery):
         return await c.answer('Рассылка не найдена, уже завершена или у вас нет доступа', show_alert=True)
     await c.answer('Кампания завершена')
     await c.message.edit_reply_markup(reply_markup=None)
+
+
+@dp.callback_query(F.data == 'templates')
+async def templates(c: CallbackQuery):
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id,title,created_at FROM campaign_templates WHERE owner_user_id=$1 ORDER BY id DESC LIMIT 20",
+            c.from_user.id
+        )
+    if not rows:
+        await c.message.answer('Пока нет шаблонов. Откройте карточку своей рассылки и нажмите «Сохранить шаблон».')
+    else:
+        buttons = []
+        for row in rows:
+            buttons.append([InlineKeyboardButton(
+                text=f'🧩 {row["title"][:45]}',
+                callback_data=f'templateuse:{row["id"]}'
+            ), InlineKeyboardButton(text='✖', callback_data=f'templatedel:{row["id"]}')])
+        await c.message.answer('<b>Мои шаблоны</b>\nВыберите шаблон, чтобы создать новую рассылку с тем же исходным сообщением.', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await c.answer()
+
+@dp.callback_query(F.data.startswith('templatesave:'))
+async def template_save(c: CallbackQuery):
+    try:
+        cid = int(c.data.split(':', 1)[1])
+    except ValueError:
+        return await c.answer('Некорректный ID', show_alert=True)
+    async with db.pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT title,source_chat_id,source_message_id FROM campaigns WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",
+            cid, await db.is_admin(c.from_user.id), c.from_user.id
+        )
+    if not row:
+        return await c.answer('Рассылка не найдена или нет доступа', show_alert=True)
+    tid = await db.save_template(c.from_user.id, row['title'], row['source_chat_id'], row['source_message_id'])
+    await db.log_event(c.from_user.id, 'template_saved', 'template', str(tid), {'title': row['title']})
+    await c.answer('Шаблон сохранён')
+    await c.message.answer(f'🧩 Шаблон «{html.escape(row["title"])}» сохранён. Найти его можно в разделе «Шаблоны».')
+
+@dp.callback_query(F.data.startswith('templateuse:'))
+async def template_use(c: CallbackQuery, state: FSMContext):
+    if not await db.has_access(c.from_user.id):
+        return await c.answer('Для создания рассылок нужен доступ', show_alert=True)
+    try:
+        tid = int(c.data.split(':', 1)[1])
+    except ValueError:
+        return await c.answer('Некорректный шаблон', show_alert=True)
+    async with db.pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT * FROM campaign_templates WHERE id=$1 AND owner_user_id=$2", tid, c.from_user.id)
+    if not row:
+        return await c.answer('Шаблон не найден', show_alert=True)
+    await state.clear()
+    await state.update_data(source_chat_id=row['source_chat_id'], source_message_id=row['source_message_id'])
+    await state.set_state(Flow.campaign_title)
+    await c.message.answer(f'Используется шаблон «{html.escape(row["title"])}». Введите название новой рассылки:')
+    await c.answer('Шаблон загружен')
+
+@dp.callback_query(F.data.startswith('templatedel:'))
+async def template_delete(c: CallbackQuery):
+    try:
+        tid = int(c.data.split(':', 1)[1])
+    except ValueError:
+        return await c.answer('Некорректный шаблон', show_alert=True)
+    async with db.pool.acquire() as conn:
+        result = await conn.execute("DELETE FROM campaign_templates WHERE id=$1 AND owner_user_id=$2", tid, c.from_user.id)
+    if not result.endswith('1'):
+        return await c.answer('Шаблон не найден', show_alert=True)
+    await db.log_event(c.from_user.id, 'template_deleted', 'template', str(tid))
+    await c.answer('Шаблон удалён')
+
+@dp.callback_query(F.data.startswith('edit:'))
+async def campaign_edit(c: CallbackQuery, state: FSMContext):
+    try:
+        cid = int(c.data.split(':', 1)[1])
+    except ValueError:
+        return await c.answer('Некорректный ID', show_alert=True)
+    async with db.pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT id FROM campaigns WHERE id=$1 AND status IN ('active','paused') AND ($2::boolean OR owner_user_id=$3)", cid, await db.is_admin(c.from_user.id), c.from_user.id)
+    if not row:
+        return await c.answer('Рассылка не найдена или недоступна для изменения', show_alert=True)
+    await state.clear()
+    await state.update_data(edit_campaign_id=cid)
+    await state.set_state(Flow.edit_repeats)
+    await c.message.answer(f'Изменение рассылки #{cid}\nВведите новую частоту публикаций в час (1–{MAX_REPEATS}):')
+    await c.answer()
+
+@dp.message(Flow.edit_repeats)
+async def edit_repeats_input(m: Message, state: FSMContext):
+    if not await guard(m): return
+    try:
+        repeats = int((m.text or '').strip())
+    except ValueError:
+        return await m.answer('Введите целое число.')
+    if not 1 <= repeats <= MAX_REPEATS:
+        return await m.answer(f'Допустимо от 1 до {MAX_REPEATS}.')
+    await state.update_data(edit_repeats=repeats)
+    await state.set_state(Flow.edit_days)
+    await m.answer(f'Введите новый срок работы в днях (1–{MAX_DAYS}):')
+
+@dp.message(Flow.edit_days)
+async def edit_days_input(m: Message, state: FSMContext):
+    if not await guard(m): return
+    try:
+        days = int((m.text or '').strip())
+    except ValueError:
+        return await m.answer('Введите целое число.')
+    if not 1 <= days <= MAX_DAYS:
+        return await m.answer(f'Допустимо от 1 до {MAX_DAYS}.')
+    data = await state.get_data()
+    cid = data['edit_campaign_id']
+    async with db.pool.acquire() as conn:
+        result = await conn.execute(
+            "UPDATE campaigns SET repeats_per_hour=$3, interval_seconds=$4, duration_days=$5, ends_at=now()+($6 * interval '1 day') WHERE id=$1 AND status IN ('active','paused') AND ($2::boolean OR owner_user_id=$7)",
+            cid, await db.is_admin(m.from_user.id), data['edit_repeats'], max(60, 3600 // data['edit_repeats']), days, days, m.from_user.id
+        )
+    await state.clear()
+    if not result.endswith('1'):
+        return await m.answer('Не удалось изменить рассылку: она завершена или недоступна.')
+    await db.log_event(m.from_user.id, 'campaign_edited', 'campaign', str(cid), {'repeats_per_hour': data['edit_repeats'], 'duration_days': days})
+    await m.answer(f'Настройки рассылки #{cid} обновлены.\nЧастота: {data["edit_repeats"]} раз/час\nСрок от текущего момента: {days} дн.', reply_markup=await main_kb(m.from_user.id))
+
+@dp.callback_query(F.data == 'export_xlsx')
+async def export_xlsx(c: CallbackQuery):
+    admin = await db.is_admin(c.from_user.id)
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT ca.id, ca.title, ca.status, ca.repeats_per_hour, ca.duration_days,
+                   ca.created_at, ca.next_run_at, ca.ends_at, ca.owner_user_id,
+                   u.username, u.first_name,
+                   (SELECT count(*) FROM deliveries d WHERE d.campaign_id=ca.id AND d.status='sent') AS sent,
+                   (SELECT count(*) FROM deliveries d WHERE d.campaign_id=ca.id AND d.status='failed') AS failed
+            FROM campaigns ca LEFT JOIN users u ON u.user_id=ca.owner_user_id
+            WHERE ($1::boolean OR ca.owner_user_id=$2) ORDER BY ca.id DESC
+        """, admin, c.from_user.id)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Рассылки'
+    ws.append(['ID', 'Название', 'Статус', 'Владелец', 'Частота/час', 'Срок, дни', 'Создана UTC', 'Следующий запуск UTC', 'Окончание UTC', 'Успешно', 'Ошибки'])
+    for row in rows:
+        owner = ('@' + row['username']) if row['username'] else (row['first_name'] or str(row['owner_user_id']))
+        ws.append([row['id'], row['title'], row['status'], owner, row['repeats_per_hour'], row['duration_days'],
+                   row['created_at'].isoformat() if row['created_at'] else '',
+                   row['next_run_at'].isoformat() if row['next_run_at'] else '',
+                   row['ends_at'].isoformat() if row['ends_at'] else '', row['sent'], row['failed']])
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = ws.dimensions
+    for col, width in {'A':10,'B':32,'C':16,'D':24,'E':14,'F':12,'G':25,'H':25,'I':25,'J':12,'K':12}.items():
+        ws.column_dimensions[col].width = width
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    filename = 'utronix-pulse-campaigns.xlsx'
+    await c.message.answer_document(BufferedInputFile(buffer.getvalue(), filename=filename), caption='📊 Экспорт рассылок UTRONIX PULSE')
+    await c.answer('Файл подготовлен')
+
+@dp.callback_query(F.data == 'audit')
+async def audit(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id):
+        return await c.answer('Нет доступа', show_alert=True)
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT actor_user_id,action,entity_type,entity_id,details,created_at
+            FROM audit_log ORDER BY id DESC LIMIT 30
+        """)
+    if not rows:
+        await c.message.answer('Журнал пока пуст.')
+    else:
+        lines = ['<b>🧾 Последние действия</b>']
+        for row in rows:
+            when = row['created_at'].astimezone(TZ).strftime('%d.%m %H:%M')
+            detail = html.escape(str(row['details']))[:180]
+            lines.append(f'\n• <b>{html.escape(row["action"])}</b> — {html.escape(row["entity_type"] or "")} {html.escape(row["entity_id"] or "")}\n  Кто: <code>{row["actor_user_id"] or "system"}</code> · {when}\n  {detail}')
+        await c.message.answer('\n'.join(lines))
+    await c.answer()
 
 @dp.callback_query(F.data == 'access_list')
 async def access_list(c: CallbackQuery):

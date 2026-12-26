@@ -1,13 +1,14 @@
-# Bel Orders Broadcast
+# UTRONIX PULSE
 
-Telegram channel publishing bot with channel registry, copy-based publishing (no forwarded-from header), recurring campaigns, pause/resume, per-channel delivery log, and PostgreSQL persistence.
+UTRONIX PULSE is a Telegram publishing platform with recurring campaigns, channel management, lifetime TON access, per-user dashboards, delivery statistics, and PostgreSQL persistence.
 
 ## Features
 - Connect a channel by `@username` or numeric chat ID after adding the bot as an administrator with **Post Messages** permission.
-- Create a campaign by sending one message to the bot; text, photo, video, GIF, and documents are supported through Telegram `copyMessage`.
+- Create campaigns from text, photos, videos, GIFs, documents, audio, voice messages, video notes, and stickers using Telegram `copyMessage`.
 - Select all connected channels or one channel.
 - Schedule recurring publication at 1–12 times per hour for 1–365 days.
-- Pause, resume, or finish campaigns; view delivery statistics.
+- Pause, resume, or finish campaigns; view detailed campaign cards, delivery statistics, and a personal profile dashboard.
+- Admins can deactivate connected channels from the channel list and view platform-wide user, payment, campaign, and delivery statistics.
 - Failed/forbidden channel deliveries are logged; channels the bot can no longer post to are disabled automatically.
 - PostgreSQL persistence and Docker Compose deployment.
 
@@ -36,8 +37,8 @@ Telegram channel publishing bot with channel registry, copy-based publishing (no
 - Set `TON_WALLET` to the receiving wallet and configure `TONCENTER_API_KEY` in the VPS `.env` file.
 - Start the bot, then the owner runs `/setprice 1.5` (example price in TON).
 - Users pay once; confirmed invoices grant lifetime access. The invoice comment is unique per user/payment and the transaction hash is stored uniquely to prevent reuse.
-- Admin commands: `/setprice AMOUNT`, `/grant TELEGRAM_ID`, `/revoke TELEGRAM_ID`.
-- Paid users can create and manage their own campaigns and view the admin-connected channel list with aggregate sent/failed counts. Only admins can add channels.
+- Admin commands: `/setprice AMOUNT`, `/grant @username`, `/revoke @username`. The target user must have started the bot at least once.
+- Paid users can create and manage only their own campaigns, view their profile and publication totals, and choose from channels connected by the admin. Only admins can add channels.
 - The database changes are additive; existing campaigns are assigned to their original creator and existing tables/volumes are not dropped.
 
 Add to the server `.env`:

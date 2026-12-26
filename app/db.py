@@ -5,6 +5,13 @@ pool: asyncpg.Pool | None = None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS admins (user_id BIGINT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS admin_roles (
+ user_id BIGINT PRIMARY KEY,
+ rank TEXT NOT NULL CHECK(rank IN ('owner','deputy','senior','admin','moderator')),
+ added_by BIGINT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS channels (
   chat_id BIGINT PRIMARY KEY, title TEXT NOT NULL, username TEXT, added_by BIGINT NOT NULL,
   active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -129,6 +136,10 @@ async def init(dsn: str):
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=10, command_timeout=30)
     async with pool.acquire() as c:
         await c.execute(SCHEMA)
+        # Existing root admins retain full ownership after the role system migration.
+        await c.execute("""INSERT INTO admin_roles(user_id,rank,added_by)
+            SELECT user_id,'owner',user_id FROM admins
+            ON CONFLICT(user_id) DO NOTHING""")
         # Additive migrations for databases created by earlier bot versions.
         # CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT")
@@ -160,9 +171,57 @@ async def init(dsn: str):
         """)
 
 
-async def is_admin(user_id: int) -> bool:
+ADMIN_RANKS = {"owner": 100, "deputy": 90, "senior": 70, "admin": 50, "moderator": 30}
+ADMIN_RANK_LABELS = {
+    "owner": "Владелец", "deputy": "Заместитель владельца",
+    "senior": "Старший администратор", "admin": "Администратор",
+    "moderator": "Модератор",
+}
+
+async def admin_rank(user_id: int) -> str | None:
     async with pool.acquire() as c:
-        return await c.fetchval('SELECT EXISTS(SELECT 1 FROM admins WHERE user_id=$1)', user_id)
+        row = await c.fetchrow("SELECT rank FROM admin_roles WHERE user_id=$1", user_id)
+        return row["rank"] if row else None
+
+async def has_admin_role(user_id: int) -> bool:
+    return await admin_rank(user_id) is not None
+
+async def can_manage_admin(actor_id: int, target_rank: str | None = None) -> bool:
+    actor = await admin_rank(actor_id)
+    if not actor:
+        return False
+    if actor == "owner":
+        return True
+    if target_rank is None:
+        return actor in ("deputy", "senior")
+    return ADMIN_RANKS[actor] > ADMIN_RANKS[target_rank]
+
+async def set_admin_role(user_id: int, rank: str, added_by: int):
+    if rank not in ADMIN_RANKS:
+        raise ValueError("Неизвестный ранг")
+    async with pool.acquire() as c:
+        await c.execute("""INSERT INTO admin_roles(user_id,rank,added_by)
+            VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET
+            rank=EXCLUDED.rank,added_by=EXCLUDED.added_by,updated_at=now()""",
+            user_id, rank, added_by)
+
+async def remove_admin_role(user_id: int):
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await c.execute("DELETE FROM admin_roles WHERE user_id=$1", user_id)
+            # Keep the legacy root-admin table consistent for removed accounts.
+            await c.execute("DELETE FROM admins WHERE user_id=$1", user_id)
+
+async def list_admin_roles():
+    async with pool.acquire() as c:
+        return await c.fetch("""SELECT r.user_id,r.rank,r.added_by,u.username,u.first_name
+            FROM admin_roles r LEFT JOIN users u USING(user_id)
+            ORDER BY CASE r.rank WHEN 'owner' THEN 1 WHEN 'deputy' THEN 2
+            WHEN 'senior' THEN 3 WHEN 'admin' THEN 4 ELSE 5 END,r.user_id""")
+
+async def is_admin(user_id: int) -> bool:
+    rank = await admin_rank(user_id)
+    return rank in ("owner", "deputy", "senior")
 
 async def claim_first_admin(user_id: int) -> bool:
     async with pool.acquire() as c:
@@ -251,7 +310,7 @@ async def admin_ids() -> list[int]:
 
 
 async def is_scam_admin(user_id: int) -> bool:
-    if await is_admin(user_id):
+    if await has_admin_role(user_id):
         return True
     async with pool.acquire() as c:
         return bool(await c.fetchval('SELECT EXISTS(SELECT 1 FROM scam_admins WHERE user_id=$1)', user_id))

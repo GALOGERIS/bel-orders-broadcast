@@ -8,7 +8,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ErrorEvent
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, ErrorEvent
 from aiogram.fsm.state import StatesGroup, State
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -136,6 +136,25 @@ async def payment_watcher():
         except Exception: log.exception('TON watcher error')
         await asyncio.sleep(20)
 
+async def persistent_kb(user_id: int):
+    rows = [
+        [KeyboardButton(text='✉️ Новая рассылка'), KeyboardButton(text='⏱ Мои рассылки')],
+        [KeyboardButton(text='📡 Каналы'), KeyboardButton(text='👤 Профиль')],
+        [KeyboardButton(text='🧩 Шаблоны'), KeyboardButton(text='ℹ️ Помощь')],
+        [KeyboardButton(text='🏠 Главное меню')]
+    ]
+    if await db.is_admin(user_id):
+        rows.insert(0, [KeyboardButton(text='➕ Подключить канал'), KeyboardButton(text='📊 Статистика')])
+        rows.append([KeyboardButton(text='📥 Экспорт Excel'), KeyboardButton(text='🧾 Журнал действий')])
+        rows.append([KeyboardButton(text='👥 Управление доступом')])
+    return ReplyKeyboardMarkup(
+        keyboard=rows,
+        resize_keyboard=True,
+        is_persistent=True,
+        input_field_placeholder='Выберите раздел UTRONIX PULSE'
+    )
+
+
 async def main_kb(user_id: int | None = None):
     rows = [
         [InlineKeyboardButton(text='📡 Доступные каналы и статусы', callback_data='channels')],
@@ -154,7 +173,8 @@ async def main_kb(user_id: int | None = None):
 async def start(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear()
-    await m.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>UTRONIX PULSE</b>\n\nДобро пожаловать! Здесь вы можете удобно управлять публикациями и автоматическими рассылками.\n\n<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> Управление публикациями во всех подключённых Telegram-каналах.\n<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> Чтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await main_kb(m.from_user.id))
+    await m.answer('<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> <b>UTRONIX PULSE</b>\n\nДобро пожаловать! Главные разделы теперь всегда доступны в нижней панели Telegram. Нажмите нужную кнопку, чтобы открыть раздел.\n\n<tg-emoji emoji-id="5235884949973784025">✈️</tg-emoji> Управление публикациями во всех подключённых Telegram-каналах.\n<tg-emoji emoji-id="6208545401562211217">🇸🇻</tg-emoji> Чтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await persistent_kb(m.from_user.id))
+    await m.answer('Откройте нужный раздел:', reply_markup=await main_kb(m.from_user.id))
 
 @dp.callback_query(F.data == 'pay_access')
 async def pay_access(c: CallbackQuery):
@@ -239,6 +259,45 @@ async def help_cmd(m: Message):
 async def cancel(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear(); await m.answer('Действие отменено.', reply_markup=await main_kb(m.from_user.id))
+
+
+@dp.message(F.text.in_({
+    '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль',
+    '🧩 Шаблоны', 'ℹ️ Помощь', '🏠 Главное меню', '➕ Подключить канал',
+    '📊 Статистика', '📥 Экспорт Excel', '🧾 Журнал действий', '👥 Управление доступом'
+}))
+async def persistent_menu_router(m: Message, state: FSMContext):
+    # Не перехватываем ввод, ожидаемый активным сценарием.
+    if await state.get_state():
+        return
+    if not await guard(m):
+        return
+    routes = {
+        '✉️ Новая рассылка': ('newcamp', 'Создание новой рассылки'),
+        '⏱ Мои рассылки': ('campaigns', 'Ваши рассылки'),
+        '📡 Каналы': ('channels', 'Подключённые каналы'),
+        '👤 Профиль': ('profile', 'Личный кабинет'),
+        '🧩 Шаблоны': ('templates', 'Шаблоны рассылок'),
+        'ℹ️ Помощь': ('help', 'Помощь'),
+        '➕ Подключить канал': ('addch', 'Подключение канала'),
+        '📊 Статистика': ('stats', 'Общая статистика'),
+        '📥 Экспорт Excel': ('export_xlsx', 'Экспорт отчёта'),
+        '🧾 Журнал действий': ('audit', 'Журнал действий'),
+        '👥 Управление доступом': ('access_list', 'Управление доступом'),
+    }
+    if m.text == '🏠 Главное меню':
+        await m.answer('Главное меню:', reply_markup=await main_kb(m.from_user.id))
+        return
+    callback, label = routes[m.text]
+    if callback in {'addch', 'stats', 'audit', 'access_list'} and not await db.is_admin(m.from_user.id):
+        return await m.answer('Этот раздел доступен только администратору.')
+    await m.answer(
+        f'<b>{label}</b>\nНажмите кнопку ниже, чтобы открыть раздел:',
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=callback)],
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ])
+    )
 
 
 @dp.callback_query(F.data == 'profile')

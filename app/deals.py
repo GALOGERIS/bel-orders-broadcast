@@ -129,8 +129,8 @@ def _card(row, wallet: str):
     gross = int(row["amount_nano"] or 0)
     fee = int(row["commission_nano"] or 0)
     net = int(row["seller_nano"] if row["seller_nano"] is not None else gross - fee)
-    buyer = f"@{row['buyer_username']}" if row.get("buyer_username") else f"<code>{row['buyer_id']}</code>"
-    seller = f"@{row['seller_username']}" if row.get("seller_username") else f"<code>{row['seller_id']}</code>"
+    buyer = f"@{row['buyer_username']}" if row["buyer_username"] else f"<code>{row['buyer_id']}</code>"
+    seller = f"@{row['seller_username']}" if row["seller_username"] else f"<code>{row['seller_id']}</code>"
     lines = [
         f"{BRIEFCASE} <b>TON-сделка #{row['id']}</b>",
         f"Покупатель: {buyer}",
@@ -300,6 +300,12 @@ def register_deals(dp, bot, db, ton_wallet: str):
                     "INSERT INTO deal_events(deal_id,actor_id,action,details) VALUES($1,$2,'created',$3)",
                     deal_id, buyer_id, f"gross={amount_nano};fee={commission_nano};net={seller_nano}",
                 )
+        prompt_id = data.get("deal_prompt_id")
+        if prompt_id:
+            try:
+                await bot.delete_message(message.chat.id, int(prompt_id))
+            except Exception:
+                pass
         await state.clear()
         row = await _load_deal(db, deal_id)
         await _publish(bot, db, row, ton_wallet)

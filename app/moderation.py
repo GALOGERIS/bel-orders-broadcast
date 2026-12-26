@@ -60,7 +60,7 @@ def register_moderation(dp, bot, db):
         if chat.type not in ("group", "supergroup"):
             return
         status = event.new_chat_member.status
-        active = status in ("administrator", "member")
+        active = status == "administrator"
         async with db.pool.acquire() as conn:
             await conn.execute("""INSERT INTO moderation_chats(chat_id,title,chat_type,active)
                 VALUES($1,$2,$3,$4) ON CONFLICT(chat_id) DO UPDATE SET title=EXCLUDED.title,
@@ -79,7 +79,9 @@ def register_moderation(dp, bot, db):
         if event.chat.type not in ("group", "supergroup"):
             return
         new = event.new_chat_member
-        if new.status not in ("member", "restricted") or new.user.is_bot:
+        old_status = event.old_chat_member.status
+        was_out = old_status in ("left", "kicked") or (old_status == "restricted" and not getattr(event.old_chat_member, "is_member", False))
+        if not was_out or new.status not in ("member", "restricted") or new.user.is_bot:
             return
         async with db.pool.acquire() as conn:
             globally_banned = await conn.fetchval(
@@ -345,8 +347,8 @@ def register_moderation(dp, bot, db):
         await captcha_callback(c)
 
     dp.my_chat_member.register(membership)
-    dp.chat_member.register(new_member)
     dp.callback_query.register(captcha_callback_router, F.data.startswith("modcaptcha:"))
     dp.message.outer_middleware(automod_middleware)
     dp.message.register(commands, F.text.regexp(
         r"(?i)^(бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
+    return new_member

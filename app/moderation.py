@@ -222,11 +222,13 @@ def register_moderation(dp, bot, db):
     async def commands(m: Message):
         if not m.from_user:
             return
-        match = re.match(r"^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
+        match = re.match(r"^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|глоразбан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
                          (m.text or "").strip(), re.I | re.S)
         if not match:
             return
         command = match.group(1).lower()
+        if command == "глоразбан":
+            command = "снять глобан"
         args = (match.group(2) or "").split()
         global_cmd = command in ("глобан", "снять глобан")
         if command == "админ":
@@ -451,5 +453,5 @@ def register_moderation(dp, bot, db):
     dp.callback_query.register(captcha_callback_router, F.data.startswith("modcaptcha:"))
     dp.message.outer_middleware(automod_middleware)
     dp.message.register(commands, F.text.regexp(
-        r"(?i)^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
+        r"(?i)^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|глоразбан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
     return new_member

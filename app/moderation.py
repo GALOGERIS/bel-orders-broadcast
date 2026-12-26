@@ -260,6 +260,11 @@ def register_moderation(dp, bot, db):
             display = ("@" + username) if username else (first_name or "Пользователь")
             first_seen = seen["first_seen_at"].astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК") if seen and seen["first_seen_at"] else "Нет данных"
             last_seen = seen["last_seen_at"].astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК") if seen and seen["last_seen_at"] else "Нет данных"
+            global_status = (
+                '<tg-emoji emoji-id="6208229704286084834">🌐</tg-emoji> Глобальная блокировка активна'
+                if global_banned else
+                '<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Глобальной блокировки нет'
+            )
             card = (
                 '<tg-emoji emoji-id="6208548004312391573">👤</tg-emoji> <b>КАРТОЧКА ПОЛЬЗОВАТЕЛЯ</b>\\n'
                 f'<b>{html.escape(display)}</b>\\n'
@@ -269,7 +274,7 @@ def register_moderation(dp, bot, db):
                 f'<tg-emoji emoji-id="6208759007465709014">🕒</tg-emoji> <b>Последняя активность:</b> <b>{last_seen}</b>\\n\\n'
                 '<tg-emoji emoji-id="6208481732967014311">💎</tg-emoji> <b>БЕЗОПАСНОСТЬ</b>\\n'
                 f'<tg-emoji emoji-id="5258382581375723416">⚠️</tg-emoji> <b>Активных предупреждений:</b> <b>{warnings or 0}</b>\\n'
-                f'{"<tg-emoji emoji-id=\\"6208229704286084834\\">🌐</tg-emoji> Глобальная блокировка активна" if global_banned else "<tg-emoji emoji-id=\\"6208304075939782420\\">⭐</tg-emoji> Глобальной блокировки нет"}'
+                f'{global_status}'
             )
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🔵 Открыть Telegram-профиль", url=f"https://t.me/{username}")]

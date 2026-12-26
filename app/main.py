@@ -294,28 +294,37 @@ async def profile(c: CallbackQuery):
                 WHERE ca.owner_user_id=$1
             """, uid)
 
-        label = ("@" + user["username"]) if user["username"] else (user["first_name"] or "Пользователь")
+        label = ("@" + user["username"]) if user["username"] else (user["first_name"] or c.from_user.first_name or "Пользователь")
         access = "Администратор" if admin else ("Пожизненный доступ активен" if user["access_granted"] else "Доступ не приобретён")
         created = user["created_at"].strftime("%d.%m.%Y") if user["created_at"] else "—"
-        await c.message.answer(
-            f'<b>👤 Личный кабинет UTRONIX PULSE</b>\n'
-            f'Пользователь: {html.escape(label)}\n'
-            f'ID: <code>{uid}</code>\n'
-            f'Статус доступа: <b>{access}</b>\n'
-            f'В системе с: {created}\n\n'
-            f'<b>Мои рассылки</b>\n'
-            f'• Всего: {totals["total"]}\n'
-            f'• Активные: {totals["active"]}\n'
-            f'• На паузе: {totals["paused"]}\n'
-            f'• Завершённые: {totals["completed"]}\n\n'
-            f'<b>Публикации</b>\n'
-            f'• Успешно: {deliveries["sent"]}\n'
-            f'• С ошибками: {deliveries["failed"]}',
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="📋 Мои рассылки", callback_data="campaigns")],
-                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="home")]
-            ])
+        caption = (
+            f'<b>👤 UTRONIX ID</b>  <code>#{uid}</code>\n'
+            f'<b>{html.escape(label)}</b>\n'
+            f'<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Доступ: <b>{html.escape(access)}</b>\n'
+            f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> В системе с: <b>{created}</b>\n\n'
+            f'<b>📨 МОИ РАССЫЛКИ</b>\n'
+            f'Всего: <b>{totals["total"]}</b>  ·  Активные: <b>{totals["active"]}</b>\n'
+            f'На паузе: <b>{totals["paused"]}</b>  ·  Завершены: <b>{totals["completed"]}</b>\n\n'
+            f'<b>📊 ПУБЛИКАЦИИ</b>\n'
+            f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Успешно: <b>{deliveries["sent"]}</b>\n'
+            f'<tg-emoji emoji-id="5258382581375723416">❗️</tg-emoji> С ошибками: <b>{deliveries["failed"]}</b>'
         )
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🟢 Мои рассылки", callback_data="campaigns"),
+             InlineKeyboardButton(text="🔵 Мои каналы", callback_data="channels")],
+            [InlineKeyboardButton(text="🟣 Мои шаблоны", callback_data="templates"),
+             InlineKeyboardButton(text="🟢 Экспорт Excel", callback_data="export_xlsx")],
+            [InlineKeyboardButton(text="⚪ Главное меню", callback_data="home")]
+        ])
+        try:
+            photos = await bot.get_user_profile_photos(uid, limit=1)
+            if photos.total_count and photos.photos:
+                await c.message.answer_photo(photos.photos[0][-1].file_id, caption=caption, reply_markup=keyboard)
+            else:
+                await c.message.answer(caption, reply_markup=keyboard)
+        except Exception:
+            log.exception("Could not load profile avatar for user_id=%s", uid)
+            await c.message.answer(caption, reply_markup=keyboard)
     except Exception:
         log.exception("Failed to load profile for user_id=%s", uid)
         await c.message.answer("Не удалось загрузить профиль из-за ошибки базы данных. Ошибка записана в журнал бота; администратор сможет проверить её по логам.")

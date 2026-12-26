@@ -1108,6 +1108,7 @@ async def scam_history(c: CallbackQuery):
         target = ("@" + row["target_username"]) if row["target_username"] else ("ID " + str(row["target_id"]))
         created = row["created_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M")
         lines.append(f"\n<b>#{row['id']}</b> · {html.escape(target)}\n{html.escape(row['category'])} · {labels.get(row['status'], row['status'])}\n<i>{created}</i>")
+        lines.append(f'<a href="https://t.me/{(await bot.get_me()).username}?start=scamcase_{row["id"]}">Открыть карточку жалобы</a>')
     await c.message.answer("\n".join(lines), reply_markup=SCAM_MENU)
 
 @dp.callback_query(F.data == "scam_moderation")
@@ -1127,10 +1128,11 @@ async def scam_moderation(c: CallbackQuery):
     for row in rows:
         target = ("@" + row["target_username"]) if row["target_username"] else ("ID " + str(row["target_id"]))
         created = row["created_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M")
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{row['id']}"),
-            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"scamreject:{row['id']}")
-        ]])
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📂 Карточка дела", callback_data=f"scamcase:{row['id']}")],
+            [InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{row['id']}"),
+             InlineKeyboardButton(text="❌ Отклонить", callback_data=f"scamreject:{row['id']}")]
+        ])
         await c.message.answer(
             f"<b>Жалоба #{row['id']}</b>\nЦель: <code>{html.escape(target)}</code>\n"
             f"Категория: {html.escape(row['category'])}\nОтправитель: <code>{row['reporter_id']}</code>\n"
@@ -1143,6 +1145,80 @@ async def scam_moderation(c: CallbackQuery):
             await c.message.answer_document(row["evidence"], caption=f"Доказательство к жалобе #{row['id']}")
         else:
             await c.message.answer(f"Ссылка/материал: {html.escape(row['evidence'])}")
+
+@dp.callback_query(F.data.startswith("scamcase:"))
+async def scam_case(c: CallbackQuery):
+    rid = int(c.data.split(":", 1)[1])
+    await c.answer()
+    async with db.pool.acquire() as conn:
+        report = await conn.fetchrow("""
+            SELECT id,reporter_id,target_username,target_id,category,evidence,evidence_type,
+                   status,reviewed_by,reviewed_at,created_at
+            FROM scam_reports WHERE id=$1
+        """, rid)
+        if not report:
+            return await c.message.answer("Жалоба не найдена.")
+        if report["reporter_id"] != c.from_user.id and not await db.is_admin(c.from_user.id):
+            return await c.message.answer("Эта карточка доступна только автору жалобы и администраторам.")
+        related = await conn.fetch("""
+            SELECT id,category,status,created_at,reviewed_by,reviewed_at
+            FROM scam_reports
+            WHERE ($1::bigint IS NOT NULL AND target_id=$1)
+               OR ($2::text IS NOT NULL AND lower(target_username)=lower($2))
+            ORDER BY created_at DESC LIMIT 15
+        """, report["target_id"], report["target_username"])
+    labels = {"pending":"⏳ На проверке","approved":"✅ Одобрена","rejected":"❌ Отклонена"}
+    target = ("@" + report["target_username"]) if report["target_username"] else ("ID " + str(report["target_id"]))
+    created = report["created_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M")
+    lines = [
+        f"<b>📂 Карточка дела #{rid}</b>",
+        f"Профиль: <code>{html.escape(target)}</code>",
+        f"Категория: {html.escape(report['category'])}",
+        f"Статус: <b>{labels.get(report['status'], report['status'])}</b>",
+        f"Заявитель ID: <code>{report['reporter_id']}</code>",
+        f"Создано: {created}",
+        f"Доказательство: {report['evidence_type']}",
+    ]
+    if report["reviewed_by"]:
+        reviewed = report["reviewed_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M") if report["reviewed_at"] else "—"
+        lines.append(f"Решение модератора ID: <code>{report['reviewed_by']}</code> · {reviewed}")
+    lines.append(f"\n<b>История по этому профилю ({len(related)})</b>")
+    for item in related:
+        dt = item["created_at"].astimezone(TZ).strftime("%d.%m.%Y")
+        lines.append(f"#{item['id']} · {html.escape(item['category'])} · {labels.get(item['status'], item['status'])} · {dt}")
+    buttons = []
+    if report["status"] == "pending" and await db.is_admin(c.from_user.id):
+        buttons.append([
+            InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{rid}"),
+            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"scamreject:{rid}")
+        ])
+    if report["status"] == "rejected" and report["reporter_id"] == c.from_user.id:
+        buttons.append([InlineKeyboardButton(text="⚖️ Подать апелляцию", callback_data=f"scamappeal:{rid}")])
+    if buttons:
+        lines.append("\n<i>Доказательства доступны в сообщении ниже.</i>")
+    await c.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else SCAM_MENU)
+    if report["evidence_type"] == "photo":
+        await c.message.answer_photo(report["evidence"], caption=f"Доказательство к жалобе #{rid}")
+    elif report["evidence_type"] == "document":
+        await c.message.answer_document(report["evidence"], caption=f"Доказательство к жалобе #{rid}")
+    else:
+        await c.message.answer(f"Ссылка на доказательство: {html.escape(report['evidence'])}")
+
+@dp.callback_query(F.data.startswith("scamappeal:"))
+async def scam_appeal(c: CallbackQuery, state: FSMContext):
+    rid = int(c.data.split(":", 1)[1])
+    async with db.pool.acquire() as conn:
+        report = await conn.fetchrow("SELECT reporter_id,status FROM scam_reports WHERE id=$1", rid)
+    if not report or report["reporter_id"] != c.from_user.id or report["status"] != "rejected":
+        return await c.answer("Апелляция недоступна для этой жалобы.", show_alert=True)
+    await state.clear()
+    await state.update_data(appeal_report_id=rid)
+    await state.set_state(Flow.scam_evidence)
+    await c.answer()
+    await c.message.answer(
+        f"⚖️ Апелляция к жалобе #{rid}\nПришлите новые доказательства или ссылку и пояснение одним сообщением.",
+        reply_markup=SCAM_CANCEL
+    )
 
 @dp.callback_query(F.data == "scam_rules")
 async def scam_rules(c: CallbackQuery):
@@ -1390,7 +1466,41 @@ async def scam_evidence_input(m: Message, state: FSMContext):
             reply_markup=SCAM_CANCEL
         )
     data = await state.get_data()
+    if data.get("appeal_report_id"):
+        old_rid = int(data["appeal_report_id"])
+        async with db.pool.acquire() as conn:
+            rid = await conn.fetchval(
+                """INSERT INTO scam_reports(reporter_id,target_username,target_id,evidence,evidence_type,category,status)
+                   SELECT reporter_id,target_username,target_id,$2,$3,category,'pending'
+                   FROM scam_reports WHERE id=$1 RETURNING id""",
+                old_rid, evidence, evidence_type
+            )
+        await state.clear()
+        await db.log_event(m.from_user.id, "scam_appeal_submitted", "scam_report", str(old_rid), {"new_report_id": rid})
+        await m.answer(f"⚖️ Апелляция отправлена как новое обращение #{rid}. Она поступит на повторную модерацию.", reply_markup=SCAM_MENU)
+        admins = await db.admin_ids()
+        for admin_id in admins:
+            try:
+                await bot.send_message(admin_id, f"⚖️ Апелляция по жалобе #{old_rid}. Новое обращение #{rid} ожидает проверки.")
+            except Exception:
+                log.info("Could not notify admin %s about appeal %s", admin_id, rid)
+        return
     async with db.pool.acquire() as conn:
+        duplicate = await conn.fetchval(
+            """SELECT id FROM scam_reports
+               WHERE status='pending'
+                 AND (($1::bigint IS NOT NULL AND target_id=$1)
+                   OR ($2::text IS NOT NULL AND lower(target_username)=lower($2)))
+               ORDER BY created_at DESC LIMIT 1""",
+            data["scam_value"] if data["scam_kind"] == "id" else None,
+            data["scam_value"] if data["scam_kind"] == "username" else None
+        )
+        if duplicate:
+            await state.clear()
+            return await m.answer(
+                f"Похожая жалоба #{duplicate} уже ожидает модерации. Повторно отправлять её не нужно.",
+                reply_markup=SCAM_MENU
+            )
         rid = await conn.fetchval(
             """INSERT INTO scam_reports(reporter_id,target_username,target_id,evidence,evidence_type,category,status)
                VALUES($1,$2,$3,$4,$5,$6,'pending') RETURNING id""",

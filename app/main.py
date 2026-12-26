@@ -945,18 +945,26 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
         small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 19)
     except Exception:
         regular = medium = bold = brand = small = ImageFont.load_default()
-    dr.rounded_rectangle((24, 24, w-24, h-24), radius=42, fill=(255, 255, 255, 13), outline=(255, 255, 255, 58), width=2)
-    dr.rounded_rectangle((48, 48, w-48, h-48), radius=34, fill=(8, 15, 25, 112), outline=(255, 255, 255, 25), width=2)
-    dr.text((82, 72), "UTRONIX", font=brand, fill=(246, 250, 255, 255))
-    dr.text((84, 119), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=(154, 174, 192, 255))
+    # Draw translucent glass surfaces on a separate layer, then blend them onto the opaque background.
+    glass = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glass)
+    gd.rounded_rectangle((24, 24, w-24, h-24), radius=42, fill=(255, 255, 255, 13), outline=(255, 255, 255, 58), width=2)
+    gd.rounded_rectangle((48, 48, w-48, h-48), radius=34, fill=(8, 15, 25, 112), outline=(255, 255, 255, 25), width=2)
     pill_text = "ПРОВЕРЕННАЯ ЗАПИСЬ" if alert else "ПРОВЕРКА ПРОЙДЕНА"
     pill_box = (790, 78, 1110, 128)
-    dr.rounded_rectangle(pill_box, radius=24, fill=(*accent, 30), outline=(*accent, 150), width=2)
+    gd.rounded_rectangle(pill_box, radius=24, fill=(*accent, 30), outline=(*accent, 150), width=2)
+    gd.line((82, 164, 1118, 164), fill=(255, 255, 255, 38), width=2)
+    cx, cy, radius = 190, 342, 112
+    gd.ellipse((cx-radius-8, cy-radius-8, cx+radius+8, cy+radius+8), fill=(*accent, 34), outline=(*accent, 205), width=4)
+    for box in [(82, 455, 405, 590), (426, 455, 770, 590), (791, 455, 1118, 590)]:
+        gd.rounded_rectangle(box, radius=22, fill=(255, 255, 255, 15), outline=(255, 255, 255, 48), width=2)
+    gd.line((82, 625, 1118, 625), fill=(255, 255, 255, 34), width=2)
+    im = Image.alpha_composite(im, glass)
+    dr = ImageDraw.Draw(im)
+    dr.text((82, 72), "UTRONIX", font=brand, fill=(246, 250, 255, 255))
+    dr.text((84, 119), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=(154, 174, 192, 255))
     bbox = dr.textbbox((0, 0), pill_text, font=small)
     dr.text((pill_box[0] + (pill_box[2]-pill_box[0]-(bbox[2]-bbox[0]))/2, 92), pill_text, font=small, fill=(*accent, 255))
-    dr.line((82, 164, 1118, 164), fill=(255, 255, 255, 38), width=2)
-    cx, cy, radius = 190, 342, 112
-    dr.ellipse((cx-radius-8, cy-radius-8, cx+radius+8, cy+radius+8), fill=(*accent, 34), outline=(*accent, 205), width=4)
     avatar_image = None
     if avatar:
         try:
@@ -982,9 +990,6 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
     if telegram_id:
         dr.text((346, 329), "TELEGRAM ID", font=small, fill=(135, 160, 180, 255))
         dr.text((346, 361), telegram_id[:30], font=regular, fill=(215, 226, 236, 255))
-    tiles = [(82, 455, 405, 590), (426, 455, 770, 590), (791, 455, 1118, 590)]
-    for box in tiles:
-        dr.rounded_rectangle(box, radius=22, fill=(255, 255, 255, 15), outline=(255, 255, 255, 35), width=2)
     if alert:
         dr.text((108, 475), "ОДОБРЕННЫХ ЗАПИСЕЙ", font=small, fill=(155, 175, 192, 255))
         dr.text((108, 514), str(count), font=bold, fill=(*accent, 255))
@@ -999,7 +1004,6 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
         dr.text((452, 518), "ЧИСТО", font=regular, fill=(*accent, 255))
         dr.text((817, 475), "ВАЖНО", font=small, fill=(155, 175, 192, 255))
         dr.text((817, 518), "Нет одобренных записей", font=medium, fill=(235, 241, 247, 255))
-    dr.line((82, 625, 1118, 625), fill=(255, 255, 255, 34), width=2)
     dr.text((84, 646), "Результат поиска в UTRONIX SCAM BASE · Не является гарантией безопасности сделки", font=small, fill=(145, 164, 181, 255))
     out = io.BytesIO()
     im.convert("RGB").save(out, format="PNG", optimize=True)

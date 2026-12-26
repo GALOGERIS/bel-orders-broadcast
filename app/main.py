@@ -338,7 +338,9 @@ async def channels(c: CallbackQuery):
     async with db.pool.acquire() as conn: rows = await conn.fetch('SELECT chat_id,title,username FROM channels WHERE active=TRUE ORDER BY title')
     if not rows:
         text = 'Пока нет подключённых каналов.'
-        keyboard = None
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ])
     else:
         text = '<tg-emoji emoji-id="6208637408351625817">🇸🇻</tg-emoji> <b>Подключённые каналы</b>\n' + '\n'.join(
             f'• {html.escape(r["title"])} ({html.escape("@"+r["username"] if r["username"] else str(r["chat_id"]))})'
@@ -347,8 +349,12 @@ async def channels(c: CallbackQuery):
         keyboard = None
         if await db.is_admin(c.from_user.id):
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="➖ Отключить " + r["title"][:32], callback_data=f'channeloff:{r["chat_id"]}')]
-                for r in rows
+                *[[InlineKeyboardButton(text="➖ Отключить " + r["title"][:32], callback_data=f'channeloff:{r["chat_id"]}')] for r in rows],
+                [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+            ])
+        else:
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
             ])
     await c.message.answer(text, reply_markup=keyboard)
     await c.answer()
@@ -500,7 +506,9 @@ async def campaigns(c: CallbackQuery):
         """, admin, c.from_user.id)
 
     if not rows:
-        await c.message.answer('Пока нет созданных рассылок.')
+        await c.message.answer('Пока нет созданных рассылок.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ]))
         return await c.answer()
 
     status_labels = {
@@ -592,7 +600,10 @@ async def templates(c: CallbackQuery):
             c.from_user.id
         )
     if not rows:
-        await c.message.answer('Пока нет шаблонов. Откройте карточку своей рассылки и нажмите «Сохранить шаблон».')
+        await c.message.answer('Пока нет шаблонов. Откройте карточку своей рассылки и нажмите «Сохранить шаблон».',
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+            ]))
     else:
         buttons = []
         for row in rows:
@@ -600,6 +611,7 @@ async def templates(c: CallbackQuery):
                 text=f'🧩 {row["title"][:45]}',
                 callback_data=f'templateuse:{row["id"]}'
             ), InlineKeyboardButton(text='✖', callback_data=f'templatedel:{row["id"]}')])
+        buttons.append([InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')])
         await c.message.answer('<b>Мои шаблоны</b>\nВыберите шаблон, чтобы создать новую рассылку с тем же исходным сообщением.', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await c.answer()
 
@@ -651,6 +663,24 @@ async def template_delete(c: CallbackQuery):
         return await c.answer('Шаблон не найден', show_alert=True)
     await db.log_event(c.from_user.id, 'template_deleted', 'template', str(tid))
     await c.answer('Шаблон удалён')
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id,title FROM campaign_templates WHERE owner_user_id=$1 ORDER BY id DESC LIMIT 20",
+            c.from_user.id
+        )
+    if rows:
+        buttons = [
+            [InlineKeyboardButton(text=f'🧩 {row["title"][:45]}', callback_data=f'templateuse:{row["id"]}'),
+             InlineKeyboardButton(text='✖', callback_data=f'templatedel:{row["id"]}')]
+            for row in rows
+        ]
+        buttons.append([InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')])
+        await c.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    else:
+        await c.message.edit_text('Шаблон удалён. Сохранённых шаблонов больше нет.',
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+            ]))
 
 @dp.callback_query(F.data.startswith('edit:'))
 async def campaign_edit(c: CallbackQuery, state: FSMContext):
@@ -746,14 +776,18 @@ async def audit(c: CallbackQuery):
             FROM audit_log ORDER BY id DESC LIMIT 30
         """)
     if not rows:
-        await c.message.answer('Журнал пока пуст.')
+        await c.message.answer('Журнал пока пуст.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ]))
     else:
         lines = ['<b>🧾 Последние действия</b>']
         for row in rows:
             when = row['created_at'].astimezone(TZ).strftime('%d.%m %H:%M')
             detail = html.escape(str(row['details']))[:180]
             lines.append(f'\n• <b>{html.escape(row["action"])}</b> — {html.escape(row["entity_type"] or "")} {html.escape(row["entity_id"] or "")}\n  Кто: <code>{row["actor_user_id"] or "system"}</code> · {when}\n  {detail}')
-        await c.message.answer('\n'.join(lines))
+        await c.message.answer('\n'.join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ]))
     await c.answer()
 
 
@@ -811,7 +845,9 @@ async def access_list(c: CallbackQuery):
             "SELECT user_id, username, first_name, granted_at FROM users WHERE access_granted=TRUE ORDER BY granted_at DESC NULLS LAST LIMIT 30"
         )
     if not rows:
-        await c.message.answer('Пока нет пользователей с выданным доступом.')
+        await c.message.answer('Пока нет пользователей с выданным доступом.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ]))
     else:
         lines = ['<b>Пользователи с пожизненным доступом</b>']
         for row in rows:
@@ -820,7 +856,9 @@ async def access_list(c: CallbackQuery):
             lines.append(f'• {html.escape(label)} {name} — <code>{row["user_id"]}</code>')
         lines.append('')
         lines.append('Команды: /grant @username и /revoke @username')
-        await c.message.answer('\n'.join(lines))
+        await c.message.answer('\n'.join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ]))
     await c.answer()
 
 @dp.callback_query(F.data == 'stats')
@@ -846,7 +884,10 @@ async def stats(c: CallbackQuery):
         f'• Всего кампаний: {total_campaigns}\n'
         f'• Активных: {camps}\n'
         f'• Успешных публикаций: {sent}\n'
-        f'• Ошибок отправки: {failed}'
+        f'• Ошибок отправки: {failed}',
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ])
     )
     await c.answer()
 

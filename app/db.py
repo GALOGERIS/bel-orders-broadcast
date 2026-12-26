@@ -55,6 +55,23 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_log_created_idx ON audit_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS deliveries_failed_idx ON deliveries(status, scheduled_at DESC);
+CREATE TABLE IF NOT EXISTS scam_reports (
+  id BIGSERIAL PRIMARY KEY, reporter_id BIGINT NOT NULL,
+  target_username TEXT, target_id BIGINT, evidence TEXT NOT NULL,
+  evidence_type TEXT NOT NULL CHECK(evidence_type IN ('photo','document','link')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  reviewed_by BIGINT, reviewed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK(target_username IS NOT NULL OR target_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS scam_reports_pending_idx ON scam_reports(status,created_at DESC);
+CREATE TABLE IF NOT EXISTS scam_records (
+  id BIGSERIAL PRIMARY KEY, target_username TEXT, target_id BIGINT,
+  category TEXT NOT NULL, source_report_id BIGINT NOT NULL UNIQUE REFERENCES scam_reports(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK(target_username IS NOT NULL OR target_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS scam_records_username_idx ON scam_records(lower(target_username));
+CREATE INDEX IF NOT EXISTS scam_records_id_idx ON scam_records(target_id);
 """
 
 async def init(dsn: str):
@@ -156,3 +173,8 @@ async def save_template(owner_user_id: int, title: str, source_chat_id: int, sou
             "INSERT INTO campaign_templates(owner_user_id,title,source_chat_id,source_message_id) VALUES($1,$2,$3,$4) RETURNING id",
             owner_user_id, title, source_chat_id, source_message_id
         )
+
+
+async def admin_ids() -> list[int]:
+    async with pool.acquire() as c:
+        return [int(row["user_id"]) for row in await c.fetch("SELECT user_id FROM admins")]

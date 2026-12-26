@@ -990,34 +990,34 @@ async def scam_lookup(m: Message, raw: str):
             rows = await conn.fetch("SELECT target_username,target_id,category,created_at FROM scam_records WHERE lower(target_username)=$1 ORDER BY created_at DESC", value)
             identity = None
     target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
+    # Custom emoji 1-5 form the complete animated-style WARNING banner in order.
+    warning_banner = (
+        '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji>'
+        '<tg-emoji emoji-id="5240234837016596580">ВНИ</tg-emoji>'
+        '<tg-emoji emoji-id="5240351754616331784">ИМА</tg-emoji>'
+        '<tg-emoji emoji-id="5240353678761679233">НИЕ</tg-emoji>'
+        '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji>'
+    )
     if rows:
         cats = ", ".join(dict.fromkeys(r["category"] for r in rows if r["category"]))
         card = scam_card("RECORD", target, str(value) if kind == "id" else (str(rows[0]["target_id"] or "")), len(rows), cats)
         caption = (
-            '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5240234837016596580">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5240351754616331784">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5240353678761679233">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji>\\n'
-            '<tg-emoji emoji-id="6208428784610189903">🇸🇻</tg-emoji> В базе есть проверенная запись\\n'
+            warning_banner + '\\n'
+            '<tg-emoji emoji-id="6208428784610189903">❗</tg-emoji> В базе есть проверенная запись\\n'
             f'Профиль: {html.escape(target)}\\n'
             f'Одобренных записей: {len(rows)}\\n'
-            f'Категории: {html.escape(cats or "—")}<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji>\\n\\n'
+            f'Категории: {html.escape(cats or "—")}<tg-emoji emoji-id="6208765273822995291">✅</tg-emoji>\\n\\n'
             'Это сведения из базы UTRONIX SCAM BASE, а не юридическое заключение.'
-            '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
+            '<tg-emoji emoji-id="6208265077636734644">🤝</tg-emoji>'
         )
     else:
         card = scam_card("CLEAN", target, str(value) if kind == "id" else "")
         caption = (
-            '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5240234837016596580">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5240351754616331784">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5240353678761679233">⚡️</tg-emoji>'
-            '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji>\\n'
-            '<tg-emoji emoji-id="6208428784610189903">🇸🇻</tg-emoji> Совпадений не найдено\\n'
+            warning_banner + '\\n'
+            '<tg-emoji emoji-id="6208765273822995291">✅</tg-emoji> Совпадений не найдено\\n'
             f'Профиль: {html.escape(target)}\\n\\n'
             'Это означает только отсутствие одобренных записей в нашей базе, а не гарантию безопасности.'
-            '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
+            '<tg-emoji emoji-id="6208265077636734644">🤝</tg-emoji>'
         )
     await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"), caption=caption)
 

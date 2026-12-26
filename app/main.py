@@ -15,6 +15,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
 from . import db
+from .presentation import PresentationMiddleware
 from tonsdk.utils import Address
 
 load_dotenv()
@@ -46,6 +47,7 @@ class Flow(StatesGroup):
     scam_evidence = State()
 
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+bot.session.middleware.register(PresentationMiddleware())
 dp = Dispatcher(storage=MemoryStorage())
 
 from .moderation import register_moderation

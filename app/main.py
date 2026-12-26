@@ -15,7 +15,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
 from . import db
-from .deals import register_deals, setup_deals
+from .deals import register_deals, setup_deals, watch_deal_payments
 from .presentation import PresentationMiddleware
 from tonsdk.utils import Address
 
@@ -50,7 +50,7 @@ class Flow(StatesGroup):
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 bot.session.middleware.register(PresentationMiddleware())
 dp = Dispatcher(storage=MemoryStorage())
-register_deals(dp, bot, db)
+register_deals(dp, bot, db, TON_WALLET)
 
 async def ask_next(m: Message, state: FSMContext, text: str, **kwargs):
     """Send the next wizard step as a real reply to the bot's previous prompt."""
@@ -2013,6 +2013,7 @@ async def run():
     await setup_deals(db)
     asyncio.create_task(scheduler())
     asyncio.create_task(payment_watcher())
+    asyncio.create_task(watch_deal_payments(bot, db, ton_transactions, ton_destination_matches, extract_ton_comment, TON_WALLET))
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 if __name__ == '__main__': asyncio.run(run())

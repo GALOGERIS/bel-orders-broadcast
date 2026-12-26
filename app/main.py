@@ -8,7 +8,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ErrorEvent
 from aiogram.fsm.state import StatesGroup, State
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -849,6 +849,40 @@ async def stats(c: CallbackQuery):
         f'• Ошибок отправки: {failed}'
     )
     await c.answer()
+
+
+# Единая страховка для любых inline-кнопок: устаревшие/неизвестные callback_data
+# не должны оставлять Telegram-кнопку в вечном состоянии загрузки.
+@dp.callback_query()
+async def unknown_callback(c: CallbackQuery):
+    log.warning("Unhandled callback: user_id=%s data=%r", c.from_user.id, c.data)
+    await c.answer("Эта кнопка устарела. Откройте меню заново через /start.", show_alert=True)
+
+
+@dp.errors()
+async def global_error_handler(event: ErrorEvent):
+    exc = event.exception
+    log.error(
+        "Unhandled Telegram update error: %s",
+        exc,
+        exc_info=(type(exc), exc, exc.__traceback__),
+    )
+    update = event.update
+    callback = getattr(update, "callback_query", None)
+    if callback:
+        try:
+            await callback.answer("Не удалось выполнить действие. Ошибка записана в лог.", show_alert=True)
+        except Exception:
+            pass
+    else:
+        message = getattr(update, "message", None)
+        if message:
+            try:
+                await message.answer("Не удалось выполнить действие. Попробуйте ещё раз или отправьте /start.")
+            except Exception:
+                pass
+    return True
+
 
 async def deliver(campaign, scheduled_at):
     async with db.pool.acquire() as conn:

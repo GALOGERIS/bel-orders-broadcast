@@ -1703,7 +1703,14 @@ async def scam_new_members_monitor(m: Message):
             if not known:
                 continue
             ratio=difflib.SequenceMatcher(None,username,known).ratio()
-            if username==known or ratio>=0.90:
+            # Для коротких username одна заменённая буква даёт сходство ниже 90%.
+            # Такие пары показываем как сигнал для ручной проверки, а не как доказательство.
+            near_match = (
+                min(len(username), len(known)) >= 6
+                and abs(len(username) - len(known)) <= 1
+                and ratio >= 0.85
+            )
+            if username == known or ratio >= 0.90 or near_match:
                 matches.append((rec["id"],known,ratio))
         if not matches:
             continue

@@ -271,18 +271,18 @@ async def profile(c: CallbackQuery):
         access = "Администратор" if admin else ("Пожизненный доступ активен" if user["access_granted"] else "Доступ не приобретён")
         created = user["created_at"].strftime("%d.%m.%Y") if user["created_at"] else "—"
         await c.message.answer(
-            f'<b>👤 Личный кабинет UTRONIX PULSE</b>\\n'
-            f'Пользователь: {html.escape(label)}\\n'
-            f'ID: <code>{uid}</code>\\n'
-            f'Статус доступа: <b>{access}</b>\\n'
-            f'В системе с: {created}\\n\\n'
-            f'<b>Мои рассылки</b>\\n'
-            f'• Всего: {totals["total"]}\\n'
-            f'• Активные: {totals["active"]}\\n'
-            f'• На паузе: {totals["paused"]}\\n'
-            f'• Завершённые: {totals["completed"]}\\n\\n'
-            f'<b>Публикации</b>\\n'
-            f'• Успешно: {deliveries["sent"]}\\n'
+            f'<b>👤 Личный кабинет UTRONIX PULSE</b>\n'
+            f'Пользователь: {html.escape(label)}\n'
+            f'ID: <code>{uid}</code>\n'
+            f'Статус доступа: <b>{access}</b>\n'
+            f'В системе с: {created}\n\n'
+            f'<b>Мои рассылки</b>\n'
+            f'• Всего: {totals["total"]}\n'
+            f'• Активные: {totals["active"]}\n'
+            f'• На паузе: {totals["paused"]}\n'
+            f'• Завершённые: {totals["completed"]}\n\n'
+            f'<b>Публикации</b>\n'
+            f'• Успешно: {deliveries["sent"]}\n'
             f'• С ошибками: {deliveries["failed"]}',
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="📋 Мои рассылки", callback_data="campaigns")],

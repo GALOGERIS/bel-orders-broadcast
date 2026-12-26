@@ -2,3 +2,4 @@ aiogram==3.22.0
 asyncpg==0.30.0
 python-dotenv==1.1.1
 tonsdk==1.0.15
+openpyxl==3.1.5

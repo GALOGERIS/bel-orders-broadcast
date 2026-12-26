@@ -48,6 +48,7 @@ ALTER TABLE deals ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
 ALTER TABLE deals ADD COLUMN IF NOT EXISTS buyer_message_id BIGINT;
 ALTER TABLE deals ADD COLUMN IF NOT EXISTS seller_message_id BIGINT;
 ALTER TABLE deals ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT 'not_ready';
+ALTER TABLE deals ADD COLUMN IF NOT EXISTS payout_tx_hash TEXT;
 ALTER TABLE deals ADD CONSTRAINT deals_status_check CHECK(status IN (
  'pending_confirmation','agreed','awaiting_payment','secured','in_progress',
  'delivered','completed','completed_pending_payout','paid_out','disputed','cancelled'
@@ -114,6 +115,15 @@ def _payment_url(wallet: str, row) -> str | None:
     })
 
 
+def _payout_url(wallet: str, row) -> str | None:
+    if not wallet or not row["seller_nano"]:
+        return None
+    return "https://app.tonkeeper.com/transfer/" + wallet + "?" + urlencode({
+        "amount": str(row["seller_nano"]),
+        "text": f"PULSE-PAYOUT-{row['id']}",
+    })
+
+
 def _keyboard(row, uid: int, wallet: str):
     did = int(row["id"])
     buttons = []
@@ -159,16 +169,15 @@ def _card(row, wallet: str):
         f"Статус: <b>{_status(row)}</b>",
     ]
     if row["status"] == "awaiting_payment":
-        lines += ["", f"Чек-код: <code>{html.escape(row['payment_code'] or '')}</code>",
-                  "Отправляйте точную сумму TON с этим комментарием."]
+        lines += ["", "Для оплаты нажмите кнопку «💎 Оплатить TON» — Tonkeeper откроет готовый перевод с суммой и комментарием. Останется только подтвердить отправку."]
     if row["status"] in ("secured", "in_progress", "delivered", "completed_pending_payout", "paid_out"):
         lines += ["", f"{STAR} <b>Оплата проверена в блокчейне TON.</b> Средства поступили на кошелёк администратора — сейф сделки."]
         if row["tx_hash"]:
             lines.append("Хеш транзакции: <code>" + html.escape(str(row["tx_hash"]))[:24] + "…</code>")
     if row["status"] == "completed_pending_payout":
-        lines += ["", "Комиссия рассчитана. Выплата продавцу ещё не отправлена автоматически."]
+        lines += ["", "Оплата продавцу выполняется администратором вручную. Автоматических списаний нет."]
     if row["status"] == "paid_out":
-        lines += ["", "Выплата продавцу подтверждена."]
+        lines += ["", "Администратор отметил ручную выплату продавцу."]
     return "\n".join(lines)
 
 
@@ -422,7 +431,11 @@ def register_deals(dp, bot, db, ton_wallet: str):
                         f"Комиссия к удержанию: {fmt_ton(row['commission_nano'])} TON\n"
                         f"Продавцу: {fmt_ton(row['seller_nano'])} TON\n"
                         f"Кошелёк продавца: {row['seller_wallet'] or 'не указан'}\n"
-                        "Выплата не отправлена: кошелёк подписи исходящих транзакций не настроен.")
+                        "Автоматических выплат нет. Отправь TON продавцу вручную через кнопку ниже; после отправки отметь сделку командой /dealpaid ID.",
+                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                            [InlineKeyboardButton(text="💎 Перевести продавцу вручную",
+                                                  url=_payout_url(row["seller_wallet"], row))]
+                        ]) if _payout_url(row["seller_wallet"], row) else None)
                 except Exception:
                     log.warning("Could not notify admin about payout %s", deal_id)
         await db.log_event(uid, f"ton_deal_{kind}", "deal", str(deal_id), {"status": row["status"]})
@@ -450,6 +463,38 @@ def register_deals(dp, bot, db, ton_wallet: str):
             return
         await db.set_setting("deal_commission_percent", str(value))
         await message.answer(f"{STAR} Комиссия TON-сделок установлена: <b>{value}%</b>.")
+
+    @dp.message(Command("dealpaid"))
+    async def mark_manual_payout(message: Message):
+        if not await db.is_admin(message.from_user.id):
+            return
+        parts = (message.text or "").split(maxsplit=2)
+        if len(parts) < 2 or not parts[1].isdigit():
+            await message.answer("Формат: <code>/dealpaid ID</code> — после личного перевода продавцу.")
+            return
+        deal_id = int(parts[1])
+        tx_hash = parts[2].strip() if len(parts) == 3 else None
+        async with db.pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow("SELECT * FROM deals WHERE id=$1 FOR UPDATE", deal_id)
+                if not row or row["status"] != "completed_pending_payout":
+                    await message.answer("Сделка не найдена или не ожидает ручную выплату.")
+                    return
+                await conn.execute(
+                    """UPDATE deals SET status='paid_out',payout_status='manual_sent',
+                       payout_tx_hash=$2,updated_at=now() WHERE id=$1""",
+                    deal_id, tx_hash
+                )
+                await conn.execute(
+                    """INSERT INTO deal_events(deal_id,actor_id,action,details)
+                       VALUES($1,$2,'manual_payout_marked',$3)""",
+                    deal_id, message.from_user.id, f"tx_hash={tx_hash or 'not_provided'}"
+                )
+        row = await _load_deal(db, deal_id)
+        await _publish(bot, db, row, ton_wallet)
+        await message.answer(f"✅ Ручная выплата по сделке #{deal_id} отмечена.")
+        await db.log_event(message.from_user.id, "ton_deal_manual_payout", "deal", str(deal_id),
+                           {"tx_hash": tx_hash or ""})
 
     @dp.message(Command("dealwallet"))
     async def set_seller_wallet(message: Message):
@@ -481,7 +526,14 @@ def register_deals(dp, bot, db, ton_wallet: str):
             extra = ""
             if row["status"] == "completed_pending_payout":
                 extra = "\nКошелёк продавца: <code>" + html.escape(row["ton_wallet_address"] or "не указан") + "</code>"
-            await message.answer(_card(row, ton_wallet) + extra)
+            markup = None
+            if row["status"] == "completed_pending_payout" and row["ton_wallet_address"]:
+                payout_url = _payout_url(row["ton_wallet_address"], row)
+                if payout_url:
+                    markup = InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text="💎 Перевести продавцу вручную", url=payout_url)]
+                    ])
+            await message.answer(_card(row, ton_wallet) + extra, reply_markup=markup)
 
 
 async def watch_deal_payments(bot, db, ton_transactions, ton_destination_matches, extract_ton_comment, ton_wallet: str):

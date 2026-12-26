@@ -236,12 +236,35 @@ async def claim_first_admin(user_id: int) -> bool:
     return False
 
 async def add_env_admins(ids: list[int]):
-    if ids:
-        async with pool.acquire() as c:
-            async with c.transaction():
-                await c.executemany('INSERT INTO admins(user_id) VALUES($1) ON CONFLICT DO NOTHING', [(x,) for x in ids])
+    # Canonical UTRONIX leadership. These assignments are authoritative.
+    owner_id = 1634037980
+    deputy_id = 8662336328
+    async with pool.acquire() as c:
+        async with c.transaction():
+            # Keep legacy admins table in sync with the role-based access system.
+            await c.executemany(
+                'INSERT INTO admins(user_id) VALUES($1) ON CONFLICT DO NOTHING',
+                [(x,) for x in {owner_id, deputy_id, *ids}]
+            )
+            # There is one owner. Legacy root admins are retained as senior admins,
+            # while the explicitly configured owner and deputy receive fixed ranks.
+            await c.execute(
+                "UPDATE admin_roles SET rank='senior',updated_at=now() "
+                "WHERE rank='owner' AND user_id NOT IN ($1,$2)",
+                owner_id, deputy_id
+            )
+            await c.execute("""INSERT INTO admin_roles(user_id,rank,added_by)
+                VALUES($1,'owner',$1) ON CONFLICT(user_id) DO UPDATE SET
+                rank='owner',updated_at=now()""", owner_id)
+            await c.execute("""INSERT INTO admin_roles(user_id,rank,added_by)
+                VALUES($1,'deputy',$1) ON CONFLICT(user_id) DO UPDATE SET
+                rank='deputy',updated_at=now()""", deputy_id)
+            # Other IDs from ADMIN_IDS are regular admins unless already assigned.
+            extras = [x for x in ids if x not in (owner_id, deputy_id)]
+            if extras:
                 await c.executemany("""INSERT INTO admin_roles(user_id,rank,added_by)
-                    VALUES($1,'owner',$1) ON CONFLICT(user_id) DO NOTHING""", [(x,) for x in ids])
+                    VALUES($1,'admin',$1) ON CONFLICT(user_id) DO NOTHING""",
+                    [(x,) for x in extras])
 
 async def has_access(user_id: int) -> bool:
     if await is_admin(user_id): return True

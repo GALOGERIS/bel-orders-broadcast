@@ -51,3 +51,13 @@ TON_WALLET=UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG
 TONCENTER_API_KEY=YOUR_TONCENTER_API_KEY
 TONCENTER_URL=https://toncenter.com/api/v2
 ```
+
+
+## Group moderation and global bans
+- When the bot is promoted to administrator in a group, it records the group for moderation and enables the basic moderation profile. Grant it **Ban Users**, **Restrict Members**, and **Delete Messages** permissions.
+- Russian text commands in groups: `Бан @username причина`, `Разбан @username`, `Мут @username 10м причина`, `Размут @username`, `Кик @username`, `Варн @username причина`, `Снять варн @username`.
+- Group settings: `Модерация включить/выключить`, `Антиссылки включить/выключить`, `Антифлуд включить/выключить`, `Капча включить/выключить`.
+- Main bot administrators can use `Глобан @username причина` and `Снять глобан @username`. Global bans are applied to all groups where the bot is an administrator, are enforced for future joins, are logged, and create an administrator-decision entry in SCAM BASE.
+- Username lookup requires the bot to have previously seen the person in a tracked group or the person to have started the bot. Replying to the person's message or supplying their numeric Telegram ID is the reliable option. Telegram bots cannot resolve arbitrary usernames to IDs on demand.
+- Automatic moderation can delete external links and repeated rapid messages. Warnings are tracked per group; reaching the configured threshold applies a one-hour mute. CAPTCHA is opt-in per group.
+- Telegram API permissions and group-specific restrictions can prevent an action. Each global-ban result is recorded per group; the bot reports failures rather than claiming that every group was successfully moderated.

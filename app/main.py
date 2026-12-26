@@ -50,6 +50,14 @@ bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 bot.session.middleware.register(PresentationMiddleware())
 dp = Dispatcher(storage=MemoryStorage())
 
+async def ask_next(m: Message, state: FSMContext, text: str, **kwargs):
+    """Send the next wizard step as a real reply to the bot's previous prompt."""
+    data = await state.get_data()
+    prompt_id = data.get('bot_prompt_message_id')
+    sent = await m.answer(text, reply_to_message_id=prompt_id, **kwargs)
+    await state.update_data(bot_prompt_message_id=sent.message_id)
+    return sent
+
 from .moderation import register_moderation
 moderation_member_handler = register_moderation(dp, bot, db)
 
@@ -425,7 +433,8 @@ async def newcamp(c: CallbackQuery, state: FSMContext):
     async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
     if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return
     await state.set_state(Flow.campaign_content)
-    await c.message.answer('<tg-emoji emoji-id="5296541196842200155">🖼</tg-emoji> Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
+    prompt = await c.message.answer('<tg-emoji emoji-id="5296541196842200155">🖼</tg-emoji> Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
+    await state.update_data(bot_prompt_message_id=prompt.message_id)
     await c.answer()
 
 @dp.message(Flow.campaign_content)
@@ -435,7 +444,7 @@ async def campaign_content(m: Message, state: FSMContext):
         return await m.answer('Этот тип сообщения не поддерживается. Отправьте текст, фото, видео, GIF, документ, аудио или стикер.')
     await state.update_data(source_chat_id=m.chat.id, source_message_id=m.message_id)
     await state.set_state(Flow.campaign_title)
-    await m.answer('Введите название кампании (например, «Акция декабря»).')
+    await ask_next(m, state, 'Введите название кампании (например, «Акция декабря»).')
 
 @dp.message(Flow.campaign_title)
 async def campaign_title(m: Message, state: FSMContext):
@@ -443,7 +452,7 @@ async def campaign_title(m: Message, state: FSMContext):
     title=(m.text or '').strip()[:100]
     if not title: return await m.answer('Введите название текстом.')
     await state.update_data(title=title); await state.set_state(Flow.campaign_repeats)
-    await m.answer(f'Сколько повторений в час? Введите число от 1 до {MAX_REPEATS}. Например: 4.')
+    await ask_next(m, state, f'Сколько повторений в час? Введите число от 1 до {MAX_REPEATS}. Например: 4.')
 
 @dp.message(Flow.campaign_repeats)
 async def campaign_repeats(m: Message, state: FSMContext):
@@ -452,7 +461,7 @@ async def campaign_repeats(m: Message, state: FSMContext):
     except: return await m.answer('Введите целое число.')
     if not 1 <= n <= MAX_REPEATS: return await m.answer(f'Допустимо от 1 до {MAX_REPEATS}.')
     await state.update_data(repeats=n); await state.set_state(Flow.campaign_days)
-    await m.answer(f'Сколько дней должна работать авторассылка? От 1 до {MAX_DAYS}.')
+    await ask_next(m, state, f'Сколько дней должна работать авторассылка? От 1 до {MAX_DAYS}.')
 
 @dp.message(Flow.campaign_days)
 async def campaign_days(m: Message, state: FSMContext):
@@ -462,7 +471,7 @@ async def campaign_days(m: Message, state: FSMContext):
     if not 1 <= days <= MAX_DAYS: return await m.answer(f'Допустимо от 1 до {MAX_DAYS} дней.')
     await state.update_data(days=days)
     await state.set_state(Flow.campaign_schedule)
-    await m.answer('Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (по московскому времени (МСК, UTC+3)).')
+    await ask_next(m, state, 'Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (по московскому времени (МСК, UTC+3)).')
 
 
 @dp.message(Flow.campaign_schedule)
@@ -486,13 +495,13 @@ async def campaign_schedule(m: Message, state: FSMContext):
     buttons += [[InlineKeyboardButton(text=r['title'][:45], callback_data=f'target:{r["chat_id"]}')] for r in channels]
     buttons += [[InlineKeyboardButton(text='Отмена', callback_data='target:cancel')]]
     await state.set_state(Flow.campaign_targets)
-    await m.answer('Выберите каналы для публикации:', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await ask_next(m, state, 'Выберите каналы для публикации:', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 @dp.callback_query(Flow.campaign_targets, F.data.startswith('target:'))
 async def campaign_target(c: CallbackQuery, state: FSMContext):
     if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     val=c.data.split(':',1)[1]
-    if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_markup=await main_kb(c.from_user.id)); return await c.answer()
+    if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_to_message_id=c.message.message_id, reply_markup=await main_kb(c.from_user.id)); return await c.answer()
     data=await state.get_data()
     async with db.pool.acquire() as conn:
         if val=='all':
@@ -513,7 +522,7 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
         await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
     await state.clear()
     await db.log_event(c.from_user.id, 'campaign_created', 'campaign', str(cid), {'title': data['title'], 'channels': len(ids), 'repeats_per_hour': data['repeats'], 'duration_days': data['days'], 'start_at': start_at.isoformat()})
-    await c.message.answer(f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime("%d.%m.%Y %H:%M")} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
+    await c.message.answer(f'<tg-emoji emoji-id="6208304075939782420">⭐</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime("%d.%m.%Y %H:%M")} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_to_message_id=c.message.message_id, reply_markup=await main_kb(c.from_user.id))
     await c.answer('Кампания создана')
 
 @dp.callback_query(F.data == 'campaigns')

@@ -501,7 +501,8 @@ async def campaigns(c: CallbackQuery):
                     WHERE d.campaign_id=ca.id AND d.status='failed') AS failed_count
             FROM campaigns ca
             LEFT JOIN users u ON u.user_id=ca.owner_user_id
-            WHERE ($1::boolean OR ca.owner_user_id=$2)
+            WHERE ca.status <> 'completed'
+              AND ($1::boolean OR ca.owner_user_id=$2)
             ORDER BY ca.id DESC LIMIT 20
         """, admin, c.from_user.id)
 

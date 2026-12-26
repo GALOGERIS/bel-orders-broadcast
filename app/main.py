@@ -261,45 +261,6 @@ async def cancel(m: Message, state: FSMContext):
     await state.clear(); await m.answer('Действие отменено.', reply_markup=await main_kb(m.from_user.id))
 
 
-@dp.message(F.text.in_({
-    '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль',
-    '🧩 Шаблоны', 'ℹ️ Помощь', '🏠 Главное меню', '➕ Подключить канал',
-    '📊 Статистика', '📥 Экспорт Excel', '🧾 Журнал действий', '👥 Управление доступом'
-}))
-async def persistent_menu_router(m: Message, state: FSMContext):
-    # Не перехватываем ввод, ожидаемый активным сценарием.
-    if await state.get_state():
-        return
-    if not await guard(m):
-        return
-    routes = {
-        '✉️ Новая рассылка': ('newcamp', 'Создание новой рассылки'),
-        '⏱ Мои рассылки': ('campaigns', 'Ваши рассылки'),
-        '📡 Каналы': ('channels', 'Подключённые каналы'),
-        '👤 Профиль': ('profile', 'Личный кабинет'),
-        '🧩 Шаблоны': ('templates', 'Шаблоны рассылок'),
-        'ℹ️ Помощь': ('help', 'Помощь'),
-        '➕ Подключить канал': ('addch', 'Подключение канала'),
-        '📊 Статистика': ('stats', 'Общая статистика'),
-        '📥 Экспорт Excel': ('export_xlsx', 'Экспорт отчёта'),
-        '🧾 Журнал действий': ('audit', 'Журнал действий'),
-        '👥 Управление доступом': ('access_list', 'Управление доступом'),
-    }
-    if m.text == '🏠 Главное меню':
-        await m.answer('Главное меню:', reply_markup=await main_kb(m.from_user.id))
-        return
-    callback, label = routes[m.text]
-    if callback in {'addch', 'stats', 'audit', 'access_list'} and not await db.is_admin(m.from_user.id):
-        return await m.answer('Этот раздел доступен только администратору.')
-    await m.answer(
-        f'<b>{label}</b>\nНажмите кнопку ниже, чтобы открыть раздел:',
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=label, callback_data=callback)],
-            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
-        ])
-    )
-
-
 @dp.callback_query(F.data == 'profile')
 async def profile(c: CallbackQuery):
     # Сразу закрываем Telegram callback, чтобы кнопка не зависала при запросе к БД.
@@ -950,6 +911,46 @@ async def stats(c: CallbackQuery):
         ])
     )
     await c.answer()
+
+
+@dp.message(F.text.in_({
+    '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль',
+    '🧩 Шаблоны', 'ℹ️ Помощь', '🏠 Главное меню', '➕ Подключить канал',
+    '📊 Статистика', '📥 Экспорт Excel', '🧾 Журнал действий', '👥 Управление доступом'
+}))
+async def persistent_menu_router(m: Message, state: FSMContext):
+    # Не перехватываем ввод, ожидаемый активным сценарием.
+    if await state.get_state():
+        return
+    if not await guard(m):
+        return
+    routes = {
+        '✉️ Новая рассылка': ('newcamp', 'Создание новой рассылки'),
+        '⏱ Мои рассылки': ('campaigns', 'Ваши рассылки'),
+        '📡 Каналы': ('channels', 'Подключённые каналы'),
+        '👤 Профиль': ('profile', 'Личный кабинет'),
+        '🧩 Шаблоны': ('templates', 'Шаблоны рассылок'),
+        'ℹ️ Помощь': ('help', 'Помощь'),
+        '➕ Подключить канал': ('addch', 'Подключение канала'),
+        '📊 Статистика': ('stats', 'Общая статистика'),
+        '📥 Экспорт Excel': ('export_xlsx', 'Экспорт отчёта'),
+        '🧾 Журнал действий': ('audit', 'Журнал действий'),
+        '👥 Управление доступом': ('access_list', 'Управление доступом'),
+    }
+    if m.text == '🏠 Главное меню':
+        await m.answer('Главное меню:', reply_markup=await main_kb(m.from_user.id))
+        return
+    callback, label = routes[m.text]
+    if callback in {'addch', 'stats', 'audit', 'access_list'} and not await db.is_admin(m.from_user.id):
+        return await m.answer('Этот раздел доступен только администратору.')
+    await m.answer(
+        f'<b>{label}</b>\nНажмите кнопку ниже, чтобы открыть раздел:',
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=callback)],
+            [InlineKeyboardButton(text='🏠 Главное меню', callback_data='home')]
+        ])
+    )
+
 
 
 # Единая страховка для любых inline-кнопок: устаревшие/неизвестные callback_data

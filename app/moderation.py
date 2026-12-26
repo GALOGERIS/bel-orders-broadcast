@@ -157,7 +157,7 @@ def register_moderation(dp, bot, db):
                             VALUES($1,$2,$3,$4) ON CONFLICT(chat_id,user_id) DO UPDATE SET
                             username=EXCLUDED.username,first_name=EXCLUDED.first_name,last_seen_at=now()""",
                             event.chat.id,event.from_user.id,event.from_user.username,event.from_user.first_name)
-                if settings and not await _is_chat_admin(bot, event.chat.id, event.from_user.id):
+                if settings and not await _is_chat_admin(bot, event.chat.id, event.from_user.id) and not await db.has_admin_role(event.from_user.id):
                     value = event.text or event.caption or ""
                     violation = None
                     if settings["anti_links"] and re.search(r"(https?://|t\.me/|www\.)", value, re.I):
@@ -230,11 +230,12 @@ def register_moderation(dp, bot, db):
                     return await m.reply("Формат: Админ добавить @username ранг\\nРанги: заместитель, старший, администратор, модератор.")
                 if not actor_rank:
                     return await m.reply("⛔ Управлять администраторами может только владелец, заместитель или старший администратор.")
-                target_id, username, remaining = await _resolve_target(m, args[1:], db)
-                if not target_id:
-                    return await m.reply("Не удалось определить ID. Укажите @username, Telegram ID или ответьте на сообщение.")
                 aliases = {"владелец":"owner","заместитель":"deputy","зам":"deputy","старший":"senior","старший_администратор":"senior","администратор":"admin","админ":"admin","модератор":"moderator","модер":"moderator"}
-                rank = aliases.get(args[2].lower())
+                rank = aliases.get(args[-1].lower())
+                target_args = args[1:-1]
+                target_id, username, remaining = await _resolve_target(m, target_args, db)
+                if not target_id:
+                    return await m.reply("Не удалось определить ID. Укажите @username, Telegram ID или ответьте на сообщение пользователя.")
                 if not rank:
                     return await m.reply("Неизвестный ранг. Доступны: заместитель, старший, администратор, модератор.")
                 if rank == "owner":

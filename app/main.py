@@ -989,8 +989,8 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
     dr.text((108, 454), "ЛИЧНОСТЬ", font=small, fill=muted)
     dr.text((108, 492), "Имя профиля", font=small, fill=muted)
     dr.text((108, 520), (profile_name or "Нет данных")[:48], font=medium, fill=white)
-    dr.text((610, 492), "Дата создания Telegram", font=small, fill=muted)
-    dr.text((610, 520), "Недоступна через Bot API", font=medium, fill=white)
+    dr.text((610, 492), "Дополнительные сведения", font=small, fill=muted)
+    dr.text((610, 520), "Проверяются по доступным данным", font=medium, fill=white)
     dr.line((108, 562, 1092, 562), fill=border, width=2)
     dr.text((108, 582), "СТАТУС В БАЗЕ", font=small, fill=muted)
     if alert:
@@ -1004,7 +1004,7 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
         dr.text((108, 615), "Одобренных записей не найдено", font=medium, fill=accent)
         dr.text((108, 650), "Это не является гарантией безопасности сделки.", font=small, fill=white)
         dr.text((610, 615), "Уровень риска: не рассчитывается", font=medium, fill=white)
-        dr.text((610, 650), "Данные доступны только из источников бота.", font=small, fill=muted)
+        dr.text((610, 650), "Информация о профиле может быть неполной.", font=small, fill=muted)
     dr.rounded_rectangle((82, 724, 1118, 812), radius=16, fill=(14, 27, 37), outline=border, width=2)
     notice = ("ПОДТВЕРЖДЁННЫЙ РИСК — изучите доказательства и будьте осторожны." if alert else "Нет совпадений в базе. Проверяйте условия сделки самостоятельно.")
     dr.text((108, 753), notice, font=fit(notice, regular_path, 21, 970, 16), fill=white)
@@ -1144,9 +1144,15 @@ async def scam_lookup(m: Message, raw: str):
             resolved_chat = await bot.get_chat("@" + str(value))
             if getattr(resolved_chat, "type", None) == "private":
                 avatar_user_id = int(resolved_chat.id)
+                profile_name = getattr(resolved_chat, "first_name", None) or ""
+                if not identity:
+                    identity = {"user_id": avatar_user_id, "username": getattr(resolved_chat, "username", None),
+                                "first_name": profile_name}
+                if getattr(resolved_chat, "username", None):
+                    target = "@" + resolved_chat.username
                 log.info("Resolved SCAM BASE username @%s to user_id=%s", value, avatar_user_id)
         except Exception as exc:
-            log.debug("Username @%s cannot be resolved to a user ID through Bot API: %s", value, exc)
+            log.debug("Could not resolve @%s to a Telegram account: %s", value, exc)
 
     avatar = await scam_avatar(avatar_user_id)
     if avatar_user_id and not avatar:
@@ -1191,7 +1197,7 @@ async def scam_lookup(m: Message, raw: str):
             f'Имя: {html.escape(profile_name or "нет данных")}\n'
             f'Профиль: {html.escape(target)}\n'
             f'Telegram ID: <code>{html.escape(known_target_id or "не получен")}</code>\n\n'
-            'В базе нет одобренных записей. Дата создания Telegram и числовой рейтинг риска через Bot API недоступны. Это не гарантия безопасности сделки.'
+            'В базе нет одобренных записей. Это не гарантия безопасности сделки.'
             '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
         )
     await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"), caption=caption)

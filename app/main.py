@@ -1122,7 +1122,7 @@ async def scam_history(c: CallbackQuery):
 
 @dp.callback_query(F.data == "scam_moderation")
 async def scam_moderation(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id):
+    if not await db.is_scam_admin(c.from_user.id):
         return await c.answer("Только для администраторов", show_alert=True)
     await c.answer()
     async with db.pool.acquire() as conn:
@@ -1629,7 +1629,7 @@ async def scam_cancel(c: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data.startswith("scamapprove:"))
 async def scam_approve(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id):
+    if not await db.is_scam_admin(c.from_user.id):
         return await c.answer("Только администратор", show_alert=True)
     rid = int(c.data.split(":",1)[1])
     async with db.pool.acquire() as conn:
@@ -1654,7 +1654,7 @@ async def scam_approve(c: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("scamreject:"))
 async def scam_reject(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id):
+    if not await db.is_scam_admin(c.from_user.id):
         return await c.answer("Только администратор", show_alert=True)
     rid = int(c.data.split(":",1)[1])
     async with db.pool.acquire() as conn:

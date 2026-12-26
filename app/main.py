@@ -200,10 +200,10 @@ async def revoke(m: Message):
         return
     await db.set_access(user['user_id'], False)
     try:
-        await bot.send_message(user['user_id'], '⛔ Ваш пожизненный доступ отозван администратором. Активные рассылки остановлены.')
+        await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208559308666315146">🇸🇻</tg-emoji> Ваш пожизненный доступ отозван администратором. Активные рассылки остановлены.')
     except Exception:
         log.info('Could not notify revoked user %s', user['user_id'])
-    await m.answer(f'⛔ Доступ отозван у @{user["username"]}. Активные рассылки пользователя остановлены.')
+    await m.answer(f'<tg-emoji emoji-id="6208559308666315146">🇸🇻</tg-emoji> Доступ отозван у @{user["username"]}. Активные рассылки пользователя остановлены.')
 
 @dp.message(Command('help'))
 async def help_cmd(m: Message):

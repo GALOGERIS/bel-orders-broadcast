@@ -116,7 +116,7 @@ def register_moderation(dp, bot, db):
         try:
             await bot.restrict_chat_member(event.chat.id, new.user.id, permissions=ChatPermissions(can_send_messages=False))
             kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Я не бот", callback_data=f"modcaptcha:{new.user.id}:{event.chat.id}")
+                InlineKeyboardButton(text="⭐ Я не бот", callback_data=f"modcaptcha:{new.user.id}:{event.chat.id}")
             ]])
             await bot.send_message(event.chat.id,
                 f"👋 {html.escape(new.user.full_name)}, подтвердите, что вы человек, в течение 2 минут.", reply_markup=kb)

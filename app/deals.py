@@ -445,8 +445,8 @@ def register_deals(dp, bot, db, ton_wallet: str):
             value = Decimal(parts[1].replace(",", "."))
         except InvalidOperation:
             value = Decimal("-1")
-        if not value.is_finite() or value < 0 or value > 20:
-            await message.answer("Комиссия должна быть от 0 до 20%.")
+        if not value.is_finite() or value < 0 or value > 100:
+            await message.answer("Комиссия должна быть от 0 до 100%.")
             return
         await db.set_setting("deal_commission_percent", str(value))
         await message.answer(f"{STAR} Комиссия TON-сделок установлена: <b>{value}%</b>.")

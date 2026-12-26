@@ -123,6 +123,7 @@ async def main_kb(user_id: int | None = None):
     ]
     if user_id is not None and await db.is_admin(user_id):
         rows.insert(0, [InlineKeyboardButton(text='➕ Подключить канал', callback_data='addch')])
+        rows.append([InlineKeyboardButton(text='👥 Управление доступом', callback_data='access_list')])
         rows.append([InlineKeyboardButton(text='📊 Общая статистика', callback_data='stats')])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -180,6 +181,10 @@ async def grant(m: Message):
         await m.answer('Пользователь не найден. Он должен хотя бы один раз запустить бота через /start.')
         return
     await db.set_access(user['user_id'], True)
+    try:
+        await bot.send_message(user['user_id'], '✅ Администратор выдал вам пожизненный доступ. Отправьте /start, чтобы открыть меню.')
+    except Exception:
+        log.info('Could not notify granted user %s', user['user_id'])
     await m.answer(f'✅ Пожизненный доступ выдан @{user["username"]}.')
 
 @dp.message(Command('revoke'))
@@ -194,7 +199,11 @@ async def revoke(m: Message):
         await m.answer('Пользователь не найден. Он должен хотя бы один раз запустить бота через /start.')
         return
     await db.set_access(user['user_id'], False)
-    await m.answer(f'⛔ Доступ отозван у @{user["username"]}.')
+    try:
+        await bot.send_message(user['user_id'], '⛔ Ваш пожизненный доступ отозван администратором. Активные рассылки остановлены.')
+    except Exception:
+        log.info('Could not notify revoked user %s', user['user_id'])
+    await m.answer(f'⛔ Доступ отозван у @{user["username"]}. Активные рассылки пользователя остановлены.')
 
 @dp.message(Command('help'))
 async def help_cmd(m: Message):
@@ -228,9 +237,11 @@ async def addch_input(m: Message, state: FSMContext):
         me = await bot.get_me()
         member = await bot.get_chat_member(chat.id, me.id)
         if member.status not in ('administrator', 'creator'):
-            return await m.answer('Я не являюсь администратором этого канала. Добавьте меня с правом публикации и повторите.')
+            return await m.answer('Бот должен быть администратором канала или группы.')
         if chat.type == 'channel' and member.status == 'administrator' and not getattr(member, 'can_post_messages', False):
-            return await m.answer('У меня нет права «Публикация сообщений». Выдайте это право и повторите.')
+            return await m.answer('В канале выдайте боту право «Публикация сообщений».')
+        if chat.type not in ('channel', 'group', 'supergroup'):
+            return await m.answer('Поддерживаются только каналы, группы и супергруппы.')
         async with db.pool.acquire() as conn:
             await conn.execute('INSERT INTO channels(chat_id,title,username,added_by,active) VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(chat_id) DO UPDATE SET title=EXCLUDED.title, username=EXCLUDED.username, active=TRUE', chat.id, chat.title or str(chat.id), chat.username, m.from_user.id)
         await state.clear(); await m.answer(f'Канал <b>{html.escape(chat.title or str(chat.id))}</b> подключён.', reply_markup=await main_kb(m.from_user.id))
@@ -343,6 +354,27 @@ async def stop(c: CallbackQuery):
     cid=int(c.data.split(':')[1])
     async with db.pool.acquire() as conn: await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
     await c.answer('Кампания завершена'); await c.message.edit_reply_markup(reply_markup=None)
+
+@dp.callback_query(F.data == 'access_list')
+async def access_list(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id):
+        return await c.answer('Нет доступа', show_alert=True)
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT user_id, username, first_name, granted_at FROM users WHERE access_granted=TRUE ORDER BY granted_at DESC NULLS LAST LIMIT 30"
+        )
+    if not rows:
+        await c.message.answer('Пока нет пользователей с выданным доступом.')
+    else:
+        lines = ['<b>Пользователи с пожизненным доступом</b>']
+        for row in rows:
+            label = '@' + row['username'] if row['username'] else str(row['user_id'])
+            name = html.escape(row['first_name'] or '')
+            lines.append(f'• {html.escape(label)} {name} — <code>{row["user_id"]}</code>')
+        lines.append('')
+        lines.append('Команды: /grant @username и /revoke @username')
+        await c.message.answer('\\n'.join(lines))
+    await c.answer()
 
 @dp.callback_query(F.data == 'stats')
 async def stats(c: CallbackQuery):

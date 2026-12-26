@@ -27,7 +27,8 @@ TZ = ZoneInfo('Europe/Moscow')
 SEND_DELAY = float(os.getenv('SEND_DELAY_SECONDS', '1.2'))
 MAX_REPEATS = int(os.getenv('MAX_REPEATS_PER_HOUR', '12'))
 MAX_DAYS = int(os.getenv('MAX_CAMPAIGN_DAYS', '365'))
-TON_WALLET = os.getenv('TON_WALLET', 'UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG')
+TON_WALLET = os.getenv('TON_WALLET', 'UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG')  # пожизненный доступ
+DEALS_TON_WALLET = os.getenv('DEALS_TON_WALLET', 'UQAR6FdIynscc8yqnIFTFYLrQLD6_oBg3JjuRpmlxa5eQ7Fb')  # TON-сделки
 TONCENTER_API_KEY = os.getenv('TONCENTER_API_KEY', '')
 TONCENTER_URL = os.getenv('TONCENTER_URL', 'https://toncenter.com/api/v2')
 TON_WALLET_RAW = os.getenv('TON_WALLET_RAW', '')
@@ -50,7 +51,7 @@ class Flow(StatesGroup):
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 bot.session.middleware.register(PresentationMiddleware())
 dp = Dispatcher(storage=MemoryStorage())
-register_deals(dp, bot, db, TON_WALLET)
+register_deals(dp, bot, db, DEALS_TON_WALLET)
 
 async def ask_next(m: Message, state: FSMContext, text: str, **kwargs):
     """Send the next wizard step as a real reply to the bot's previous prompt."""
@@ -94,11 +95,13 @@ def normalize_ton_address(value: str) -> str:
     except Exception:
         return value.lower()
 
-def ton_destination_matches(value: str) -> bool:
-    expected = {normalize_ton_address(TON_WALLET)}
-    if TON_WALLET_RAW:
+def ton_destination_matches(value: str, expected_wallet: str | None = None) -> bool:
+    wallet = expected_wallet or TON_WALLET
+    expected = {normalize_ton_address(wallet)}
+    if expected_wallet is None and TON_WALLET_RAW:
         expected.add(normalize_ton_address(TON_WALLET_RAW))
-    return bool(normalize_ton_address(value)) and normalize_ton_address(value) in expected
+    normalized = normalize_ton_address(value)
+    return bool(normalized) and normalized in expected
 
 def extract_ton_comment(msg: dict) -> str:
     direct = msg.get('message')
@@ -115,9 +118,10 @@ def extract_ton_comment(msg: dict) -> str:
     return ''
 
 
-async def ton_transactions():
+async def ton_transactions(address: str | None = None):
+    target_wallet = address or TON_WALLET
     def request():
-        query = urllib.parse.urlencode({'address': TON_WALLET, 'limit': 100})
+        query = urllib.parse.urlencode({'address': target_wallet, 'limit': 100})
         headers = {'Accept': 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'UTRONIXPULSE/1.0'}
         if TONCENTER_API_KEY:
             headers['X-API-Key'] = TONCENTER_API_KEY
@@ -2013,7 +2017,12 @@ async def run():
     await setup_deals(db)
     asyncio.create_task(scheduler())
     asyncio.create_task(payment_watcher())
-    asyncio.create_task(watch_deal_payments(bot, db, ton_transactions, ton_destination_matches, extract_ton_comment, TON_WALLET))
+    asyncio.create_task(watch_deal_payments(
+        bot, db,
+        lambda: ton_transactions(DEALS_TON_WALLET),
+        lambda value: ton_destination_matches(value, DEALS_TON_WALLET),
+        extract_ton_comment, DEALS_TON_WALLET
+    ))
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 if __name__ == '__main__': asyncio.run(run())

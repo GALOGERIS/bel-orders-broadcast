@@ -1,6 +1,7 @@
 import html
 import logging
 import re
+from decimal import Decimal, InvalidOperation
 
 from aiogram import F
 from aiogram.filters import Command
@@ -187,10 +188,15 @@ async def register_deals(dp, bot, db):
     @dp.message(DealFlow.amount)
     async def deal_amount(message: Message, state: FSMContext):
         amount = (message.text or "").strip()
-        if not amount or len(amount) > 80 or not re.fullmatch(r"[0-9][0-9., ]{0,24}(?:\s*[A-Za-zА-Яа-я$€₽]+)?", amount):
+        match = re.fullmatch(r"\\s*(\\d{1,15}(?:[.,]\\d{1,9})?)(?:\\s*([A-Za-zА-Яа-я$€₽]{1,12}))?\\s*", amount)
+        if not match or len(amount) > 80:
             await message.answer("Некорректная сумма. Пример: <code>150 USDT</code>.")
             return
-        if not re.search(r"\d", amount) or float(re.sub(r"[^0-9.]", "", amount.replace(",", ".")) or 0) <= 0:
+        try:
+            numeric_amount = Decimal(match.group(1).replace(",", "."))
+        except InvalidOperation:
+            numeric_amount = Decimal("0")
+        if not numeric_amount.is_finite() or numeric_amount <= 0:
             await message.answer("Сумма должна быть больше нуля.")
             return
         await state.update_data(amount_text=amount)

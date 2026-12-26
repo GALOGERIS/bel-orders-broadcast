@@ -108,7 +108,7 @@ async def payment_watcher():
                         tx_lt = str(txid.get('lt') or tx.get('lt') or '')
                         if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
                             if await db.mark_invoice_paid(invoice['id'], tx_hash, tx_lt):
-                                try: await bot.send_message(invoice['user_id'], '✅ Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
+                                try: await bot.send_message(invoice['user_id'], '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
                                 except Exception: log.exception('paid notification failed')
                         if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
                             break
@@ -182,10 +182,10 @@ async def grant(m: Message):
         return
     await db.set_access(user['user_id'], True)
     try:
-        await bot.send_message(user['user_id'], '✅ Администратор выдал вам пожизненный доступ. Отправьте /start, чтобы открыть меню.')
+        await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Администратор выдал вам пожизненный доступ. Отправьте /start, чтобы открыть меню.')
     except Exception:
         log.info('Could not notify granted user %s', user['user_id'])
-    await m.answer(f'✅ Пожизненный доступ выдан @{user["username"]}.')
+    await m.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Пожизненный доступ выдан @{user["username"]}.')
 
 @dp.message(Command('revoke'))
 async def revoke(m: Message):
@@ -307,7 +307,7 @@ async def campaign_days(m: Message, state: FSMContext):
     async with db.pool.acquire() as conn: channels=await conn.fetch('SELECT chat_id,title FROM channels WHERE active=TRUE ORDER BY title')
     await state.update_data(days=days)
     buttons=[[InlineKeyboardButton(text='📣 Все каналы', callback_data='target:all')]]
-    buttons += [[InlineKeyboardButton(text=('☑️ ' if i==0 else '')+r['title'][:45], callback_data=f'target:{r["chat_id"]}')] for i,r in enumerate(channels)]
+    buttons += [[InlineKeyboardButton(text=('<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> ' if i==0 else '')+r['title'][:45], callback_data=f'target:{r["chat_id"]}')] for i,r in enumerate(channels)]
     buttons += [[InlineKeyboardButton(text='Отмена', callback_data='target:cancel')]]
     await state.set_state(Flow.campaign_targets)
     await m.answer('Куда отправлять? Выберите все каналы или конкретный канал:', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -327,7 +327,7 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
           VALUES($1,$2,$3,$4,$4,'active',$5,$6,$7,$8,$9) RETURNING id''',data['title'],data['source_chat_id'],data['source_message_id'],c.from_user.id,data['repeats'],data['days'],interval,now,ends)
         await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
     await state.clear()
-    await c.message.answer(f'✅ Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
+    await c.message.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
     await c.answer('Кампания создана')
 
 @dp.callback_query(F.data == 'campaigns')

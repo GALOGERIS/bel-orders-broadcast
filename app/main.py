@@ -15,6 +15,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
 from . import db
+from .deals import register_deals, setup_deals
 from .presentation import PresentationMiddleware
 from tonsdk.utils import Address
 
@@ -159,7 +160,7 @@ async def persistent_kb(user_id: int):
     rows = [
         [KeyboardButton(text='✉️ Новая рассылка'), KeyboardButton(text='⏱ Мои рассылки')],
         [KeyboardButton(text='📡 Каналы'), KeyboardButton(text='👤 Профиль')],
-        [KeyboardButton(text='🛡 SCAM BASE')]
+        [KeyboardButton(text='🛡 SCAM BASE'), KeyboardButton(text='🤝 Сделки')]
     ]
     return ReplyKeyboardMarkup(
         keyboard=rows,
@@ -174,6 +175,7 @@ async def main_kb(user_id: int | None = None):
         [InlineKeyboardButton(text='📡 Доступные каналы и статусы', callback_data='channels')],
         [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Мои рассылки', callback_data='campaigns')],
         [InlineKeyboardButton(text='👤 Мой профиль', callback_data='profile'), InlineKeyboardButton(text='🛡 SCAM BASE', callback_data='scaminfo')],
+        [InlineKeyboardButton(text='🤝 Сделки', callback_data='deals:home')],
         [InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')],
         [InlineKeyboardButton(text='🧩 Шаблоны', callback_data='templates'), InlineKeyboardButton(text='📥 Экспорт Excel', callback_data='export_xlsx')]
     ]
@@ -268,7 +270,7 @@ async def revoke(m: Message):
 @dp.message(Command('help'))
 async def help_cmd(m: Message):
     if not await guard(m): return
-    await m.answer('<tg-emoji emoji-id="6210520695676346836">✈️</tg-emoji> <b>Помощь UTRONIX PULSE</b>\\n\\n/start — открыть главное меню\\n/cancel — отменить действие\\n\\n<b>🛡 Модерация групп</b> (команды вводятся обычным текстом в группе):\\nБан @username причина\\nРазбан @username\\nМут @username 10м причина\\nРазмут @username\\nКик @username\\nВарн @username причина\\nСнять варн @username\\nМодерация включить / выключить\\nАнтиссылки включить / выключить\\nАнтифлуд включить / выключить\\nКапча включить / выключить\\nГлобан @username причина — блокировка во всех группах, где бот администратор\\nСнять глобан @username — отмена глобальной блокировки\\nЕсли бот не знает пользователя по @username, ответьте командой на его сообщение или укажите Telegram ID.\\n\\n<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Для модерации добавьте бота в администраторы с правами блокировки, ограничения и удаления сообщений. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
+    await m.answer('<tg-emoji emoji-id="6210520695676346836">✈️</tg-emoji> <b>Помощь UTRONIX PULSE</b>\\n\\n/start — открыть главное меню\\n/deal — создать сделку\\n/deals — мои сделки\\n/dealadmin — управление спорами (администратор)\\n/cancel — отменить действие\\n\\n<b>🛡 Модерация групп</b> (команды вводятся обычным текстом в группе):\\nБан @username причина\\nРазбан @username\\nМут @username 10м причина\\nРазмут @username\\nКик @username\\nВарн @username причина\\nСнять варн @username\\nМодерация включить / выключить\\nАнтиссылки включить / выключить\\nАнтифлуд включить / выключить\\nКапча включить / выключить\\nГлобан @username причина — блокировка во всех группах, где бот администратор\\nСнять глобан @username — отмена глобальной блокировки\\nЕсли бот не знает пользователя по @username, ответьте командой на его сообщение или укажите Telegram ID.\\n\\n<tg-emoji emoji-id="6208637408351625817">💼</tg-emoji> Для модерации добавьте бота в администраторы с правами блокировки, ограничения и удаления сообщений. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
 
 @dp.message(Command('cancel'))
 async def cancel(m: Message, state: FSMContext):
@@ -2006,6 +2008,8 @@ async def run():
     await db.init(os.environ['DATABASE_URL'])
     ids=[int(x.strip()) for x in os.getenv('ADMIN_IDS','').split(',') if x.strip()]
     await db.add_env_admins(ids)
+    await setup_deals(db)
+    await register_deals(dp, bot, db)
     asyncio.create_task(scheduler())
     asyncio.create_task(payment_watcher())
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())

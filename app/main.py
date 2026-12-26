@@ -193,7 +193,7 @@ async def addch_input(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == 'channels')
 async def channels(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     async with db.pool.acquire() as conn: rows = await conn.fetch('SELECT chat_id,title,username FROM channels WHERE active=TRUE ORDER BY title')
     if not rows: text='Пока нет подключённых каналов.'
     else: text='<b>Подключённые каналы</b>\n'+'\n'.join(f'• {r["title"]} ({"@"+r["username"] if r["username"] else r["chat_id"]})' for r in rows)
@@ -201,7 +201,7 @@ async def channels(c: CallbackQuery):
 
 @dp.callback_query(F.data == 'newcamp')
 async def newcamp(c: CallbackQuery, state: FSMContext):
-    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
     if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return
     await state.set_state(Flow.campaign_content)
@@ -251,7 +251,7 @@ async def campaign_days(m: Message, state: FSMContext):
 
 @dp.callback_query(Flow.campaign_targets, F.data.startswith('target:'))
 async def campaign_target(c: CallbackQuery, state: FSMContext):
-    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     val=c.data.split(':',1)[1]
     if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_markup=await main_kb()); return await c.answer()
     data=await state.get_data()
@@ -269,7 +269,7 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data == 'campaigns')
 async def campaigns(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     async with db.pool.acquire() as conn: rows=await conn.fetch('SELECT id,title,status,repeats_per_hour,duration_days,next_run_at FROM campaigns WHERE ($1::boolean OR owner_user_id=$2) ORDER BY id DESC LIMIT 20', await db.is_admin(c.from_user.id), c.from_user.id)
     if not rows: await c.message.answer('Кампаний пока нет.')
     for r in rows:
@@ -279,7 +279,7 @@ async def campaigns(c: CallbackQuery):
 
 @dp.callback_query(F.data.startswith('toggle:'))
 async def toggle(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     cid=int(c.data.split(':')[1])
     async with db.pool.acquire() as conn:
         status=await conn.fetchval('SELECT status FROM campaigns WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)',cid,await db.is_admin(c.from_user.id),c.from_user.id)
@@ -290,7 +290,7 @@ async def toggle(c: CallbackQuery):
 
 @dp.callback_query(F.data.startswith('stop:'))
 async def stop(c: CallbackQuery):
-    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    if not await db.has_access(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
     cid=int(c.data.split(':')[1])
     async with db.pool.acquire() as conn: await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
     await c.answer('Кампания завершена'); await c.message.edit_reply_markup(reply_markup=None)

@@ -1048,6 +1048,9 @@ def parse_scam_target(raw: str):
 SCAM_MENU = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="🔎 Проверить аккаунт", callback_data="scam_search")],
     [InlineKeyboardButton(text="🚩 Подать жалобу", callback_data="scam_report")],
+    [InlineKeyboardButton(text="📋 Мои жалобы", callback_data="scam_history")],
+    [InlineKeyboardButton(text="📊 Статистика базы", callback_data="scam_stats")],
+    [InlineKeyboardButton(text="🛡 Модерация жалоб", callback_data="scam_moderation")],
     [InlineKeyboardButton(text="ℹ️ Как это работает", callback_data="scam_rules")],
     [InlineKeyboardButton(text="🏠 Главное меню", callback_data="home")]
 ])
@@ -1064,6 +1067,82 @@ async def scam_info(c: CallbackQuery):
         "Выберите действие:",
         reply_markup=SCAM_MENU
     )
+
+@dp.callback_query(F.data == "scam_stats")
+async def scam_stats(c: CallbackQuery):
+    await c.answer()
+    async with db.pool.acquire() as conn:
+        stats = await conn.fetchrow("""
+            SELECT count(*) AS total,
+                   count(*) FILTER (WHERE status='pending') AS pending,
+                   count(*) FILTER (WHERE status='approved') AS approved,
+                   count(*) FILTER (WHERE status='rejected') AS rejected
+            FROM scam_reports
+        """)
+        profiles = await conn.fetchval("SELECT count(*) FROM scam_records")
+    await c.message.answer(
+        "<b>📊 Статистика UTRONIX SCAM BASE</b>\n"
+        f"Всего жалоб: <b>{stats['total']}</b>\n"
+        f"Ожидают модерации: <b>{stats['pending']}</b>\n"
+        f"Одобрено: <b>{stats['approved']}</b>\n"
+        f"Отклонено: <b>{stats['rejected']}</b>\n"
+        f"Записей в базе: <b>{profiles}</b>\n\n"
+        "<i>Статистика отражает только обращения, прошедшие через эту базу.</i>",
+        reply_markup=SCAM_MENU
+    )
+
+@dp.callback_query(F.data == "scam_history")
+async def scam_history(c: CallbackQuery):
+    await c.answer()
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id,target_username,target_id,category,status,created_at
+            FROM scam_reports WHERE reporter_id=$1 ORDER BY created_at DESC LIMIT 10
+        """, c.from_user.id)
+    if not rows:
+        await c.message.answer("Вы ещё не отправляли жалобы.", reply_markup=SCAM_MENU)
+        return
+    labels = {"pending": "⏳ На проверке", "approved": "✅ Одобрена", "rejected": "❌ Отклонена"}
+    lines = ["<b>📋 Ваши последние жалобы</b>"]
+    for row in rows:
+        target = ("@" + row["target_username"]) if row["target_username"] else ("ID " + str(row["target_id"]))
+        created = row["created_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M")
+        lines.append(f"\n<b>#{row['id']}</b> · {html.escape(target)}\n{html.escape(row['category'])} · {labels.get(row['status'], row['status'])}\n<i>{created}</i>")
+    await c.message.answer("\n".join(lines), reply_markup=SCAM_MENU)
+
+@dp.callback_query(F.data == "scam_moderation")
+async def scam_moderation(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id):
+        return await c.answer("Только для администраторов", show_alert=True)
+    await c.answer()
+    async with db.pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id,reporter_id,target_username,target_id,category,evidence,evidence_type,created_at
+            FROM scam_reports WHERE status='pending' ORDER BY created_at ASC LIMIT 10
+        """)
+    if not rows:
+        await c.message.answer("Очередь пуста. Новых жалоб на проверку нет.", reply_markup=SCAM_MENU)
+        return
+    await c.message.answer("<b>🛡 Очередь модерации</b>\nПоказаны первые 10 ожидающих жалоб.")
+    for row in rows:
+        target = ("@" + row["target_username"]) if row["target_username"] else ("ID " + str(row["target_id"]))
+        created = row["created_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M")
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{row['id']}"),
+            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"scamreject:{row['id']}")
+        ]])
+        await c.message.answer(
+            f"<b>Жалоба #{row['id']}</b>\nЦель: <code>{html.escape(target)}</code>\n"
+            f"Категория: {html.escape(row['category'])}\nОтправитель: <code>{row['reporter_id']}</code>\n"
+            f"Доказательство: {row['evidence_type']} · {created}",
+            reply_markup=keyboard
+        )
+        if row["evidence_type"] == "photo":
+            await c.message.answer_photo(row["evidence"], caption=f"Доказательство к жалобе #{row['id']}")
+        elif row["evidence_type"] == "document":
+            await c.message.answer_document(row["evidence"], caption=f"Доказательство к жалобе #{row['id']}")
+        else:
+            await c.message.answer(f"Ссылка/материал: {html.escape(row['evidence'])}")
 
 @dp.callback_query(F.data == "scam_rules")
 async def scam_rules(c: CallbackQuery):
@@ -1381,6 +1460,10 @@ async def scam_approve(c: CallbackQuery):
                 report["target_username"], report["target_id"], report["category"] or "Другое", rid
             )
     await db.log_event(c.from_user.id, "scam_report_approved", "scam_report", str(rid))
+    try:
+        await bot.send_message(report["reporter_id"], f"✅ Ваша жалоба #{rid} проверена и одобрена. Запись добавлена в SCAM BASE.")
+    except Exception:
+        log.info("Could not notify reporter for approved report %s", rid)
     await c.message.edit_reply_markup(reply_markup=None)
     await c.answer("Запись одобрена")
     await c.message.answer(f"✅ Жалоба #{rid} одобрена и добавлена в поиск.")
@@ -1395,6 +1478,12 @@ async def scam_reject(c: CallbackQuery):
     if not result.endswith("1"):
         return await c.answer("Жалоба уже обработана или не найдена", show_alert=True)
     await db.log_event(c.from_user.id, "scam_report_rejected", "scam_report", str(rid))
+    async with db.pool.acquire() as conn:
+        reporter_id = await conn.fetchval("SELECT reporter_id FROM scam_reports WHERE id=$1", rid)
+    try:
+        await bot.send_message(reporter_id, f"❌ Ваша жалоба #{rid} отклонена модератором. Запись не добавлена в базу.")
+    except Exception:
+        log.info("Could not notify reporter for rejected report %s", rid)
     await c.message.edit_reply_markup(reply_markup=None)
     await c.answer("Отклонено")
     await c.message.answer(f"❌ Жалоба #{rid} отклонена. В поиске она не появится.")

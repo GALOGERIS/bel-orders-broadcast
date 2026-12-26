@@ -1093,7 +1093,7 @@ SCAM_CANCEL = InlineKeyboardMarkup(inline_keyboard=[
 async def scam_info(c: CallbackQuery):
     await c.answer()
     await c.message.answer(
-        '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji> <b>UTRONIX SCAM BASE</b>\n'
+        '<tg-emoji emoji-id="6208721705674744655">🇸🇻</tg-emoji> <b>UTRONIX SCAM BASE</b>\n'
         "Проверяйте профиль перед сделкой или отправляйте доказательства подозрительной активности.\n\n"
         "Выберите действие:",
         reply_markup=SCAM_MENU

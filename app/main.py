@@ -357,8 +357,8 @@ async def newcamp(c: CallbackQuery, state: FSMContext):
 @dp.message(Flow.campaign_content)
 async def campaign_content(m: Message, state: FSMContext):
     if not await guard(m): return
-    if m.content_type in ('new_chat_members','left_chat_member','pinned_message'):
-        return await m.answer('Такой тип сообщения нельзя использовать. Отправьте текст, фото, видео, GIF или файл.')
+    if m.content_type not in ('text','photo','video','animation','document','audio','voice','video_note','sticker'):
+        return await m.answer('Этот тип сообщения не поддерживается. Отправьте текст, фото, видео, GIF, документ, аудио или стикер.')
     await state.update_data(source_chat_id=m.chat.id, source_message_id=m.message_id)
     await state.set_state(Flow.campaign_title)
     await m.answer('Введите название кампании (например, «Акция декабря»).')

@@ -90,6 +90,38 @@ CREATE TABLE IF NOT EXISTS chat_clone_alerts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY(chat_id,new_user_id,similar_user_id)
 );
+
+CREATE TABLE IF NOT EXISTS moderation_chats (
+ chat_id BIGINT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', chat_type TEXT NOT NULL DEFAULT 'supergroup',
+ active BOOLEAN NOT NULL DEFAULT TRUE, added_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS group_moderation_settings (
+ chat_id BIGINT PRIMARY KEY REFERENCES moderation_chats(chat_id) ON DELETE CASCADE,
+ enabled BOOLEAN NOT NULL DEFAULT FALSE, anti_links BOOLEAN NOT NULL DEFAULT TRUE,
+ anti_flood BOOLEAN NOT NULL DEFAULT TRUE, captcha BOOLEAN NOT NULL DEFAULT FALSE,
+ warn_limit INTEGER NOT NULL DEFAULT 3 CHECK(warn_limit BETWEEN 2 AND 10), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS moderation_warnings (
+ id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL,
+ moderator_id BIGINT NOT NULL, reason TEXT NOT NULL DEFAULT '', active BOOLEAN NOT NULL DEFAULT TRUE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS moderation_warnings_active_idx ON moderation_warnings(chat_id,user_id,active);
+CREATE TABLE IF NOT EXISTS moderation_message_events (
+ id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL,
+ message_text TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS moderation_message_events_recent_idx ON moderation_message_events(chat_id,user_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS global_bans (
+ user_id BIGINT PRIMARY KEY, username TEXT, reason TEXT NOT NULL, banned_by BIGINT NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(), revoked_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS global_ban_results (
+ user_id BIGINT NOT NULL REFERENCES global_bans(user_id) ON DELETE CASCADE,
+ chat_id BIGINT NOT NULL, status TEXT NOT NULL, error TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_id,chat_id)
+);
+
 """
 
 async def init(dsn: str):

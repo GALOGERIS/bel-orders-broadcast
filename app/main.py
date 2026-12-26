@@ -984,10 +984,10 @@ async def scam_lookup(m: Message, raw: str):
     kind, value, label = parsed
     async with db.pool.acquire() as conn:
         if kind == "id":
-            rows = await conn.fetch("SELECT target_username,target_id,category,created_at FROM scam_records WHERE target_id=$1 ORDER BY created_at DESC", value)
+            rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE sr.target_id=$1 ORDER BY sr.created_at DESC""", value)
             identity = await conn.fetchrow("SELECT username FROM users WHERE user_id=$1", value)
         else:
-            rows = await conn.fetch("SELECT target_username,target_id,category,created_at FROM scam_records WHERE lower(target_username)=$1 ORDER BY created_at DESC", value)
+            rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE lower(sr.target_username)=$1 ORDER BY sr.created_at DESC""", value)
             identity = None
     target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
     # Telegram custom-emoji fallback text must match the emoji supplied by the owner.
@@ -1020,6 +1020,25 @@ async def scam_lookup(m: Message, raw: str):
             '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
         )
     await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"), caption=caption)
+    # Attach the evidence from each approved report to the scam warning.
+    if rows:
+        for index, row in enumerate(rows, start=1):
+            evidence = row["evidence"]
+            evidence_type = row["evidence_type"]
+            proof_caption = f"📎 Доказательство к проверенной записи {index}/{len(rows)}"
+            try:
+                if evidence_type == "photo":
+                    await m.answer_photo(evidence, caption=proof_caption)
+                elif evidence_type == "document":
+                    await m.answer_document(evidence, caption=proof_caption)
+                elif evidence_type == "link":
+                    await m.answer(
+                        proof_caption + "\\n" + html.escape(str(evidence)),
+                        disable_web_page_preview=True
+                    )
+            except Exception:
+                log.exception("Could not send approved scam evidence for target %s", label)
+                await m.answer("⚠️ Запись найдена, но доказательство не удалось прикрепить. Сообщите администратору.")
 
 @dp.message(Command("report"))
 async def scam_report_start(m: Message, state: FSMContext):

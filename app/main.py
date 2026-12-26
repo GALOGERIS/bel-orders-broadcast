@@ -16,7 +16,7 @@ from tonsdk.utils import Address
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-log = logging.getLogger('bel-broadcast')
+log = logging.getLogger('utronix-pulse')
 TOKEN = os.environ['BOT_TOKEN']
 TZ = ZoneInfo(os.getenv('TIMEZONE', 'Europe/Berlin'))
 SEND_DELAY = float(os.getenv('SEND_DELAY_SECONDS', '1.2'))

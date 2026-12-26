@@ -137,21 +137,16 @@ async def payment_watcher():
         await asyncio.sleep(20)
 
 async def persistent_kb(user_id: int):
+    # Только четыре основных раздела остаются в нижней панели Telegram.
     rows = [
         [KeyboardButton(text='✉️ Новая рассылка'), KeyboardButton(text='⏱ Мои рассылки')],
-        [KeyboardButton(text='📡 Каналы'), KeyboardButton(text='👤 Профиль')],
-        [KeyboardButton(text='🧩 Шаблоны'), KeyboardButton(text='ℹ️ Помощь')],
-        [KeyboardButton(text='🏠 Главное меню')]
+        [KeyboardButton(text='📡 Каналы'), KeyboardButton(text='👤 Профиль')]
     ]
-    if await db.is_admin(user_id):
-        rows.insert(0, [KeyboardButton(text='➕ Подключить канал'), KeyboardButton(text='📊 Статистика')])
-        rows.append([KeyboardButton(text='📥 Экспорт Excel'), KeyboardButton(text='🧾 Журнал действий')])
-        rows.append([KeyboardButton(text='👥 Управление доступом')])
     return ReplyKeyboardMarkup(
         keyboard=rows,
         resize_keyboard=True,
         is_persistent=True,
-        input_field_placeholder='Выберите раздел UTRONIX PULSE'
+        input_field_placeholder='Выберите основной раздел'
     )
 
 

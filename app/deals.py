@@ -23,6 +23,19 @@ class DealFlow(StatesGroup):
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS deals (
+ id BIGSERIAL PRIMARY KEY,
+ buyer_id BIGINT NOT NULL REFERENCES users(user_id),
+ seller_id BIGINT NOT NULL REFERENCES users(user_id),
+ amount_text TEXT NOT NULL,
+ description TEXT NOT NULL DEFAULT 'Покупка/продажа TON',
+ status TEXT NOT NULL DEFAULT 'pending_confirmation',
+ buyer_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+ seller_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ completed_at TIMESTAMPTZ
+);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS ton_wallet_address TEXT;
 ALTER TABLE deals DROP CONSTRAINT IF EXISTS deals_status_check;
 ALTER TABLE deals ADD COLUMN IF NOT EXISTS amount_nano BIGINT;

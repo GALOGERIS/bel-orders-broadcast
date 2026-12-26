@@ -54,6 +54,9 @@ ALTER TABLE deals ADD CONSTRAINT deals_status_check CHECK(status IN (
 ));
 CREATE UNIQUE INDEX IF NOT EXISTS deals_payment_code_uidx ON deals(payment_code) WHERE payment_code IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS deals_tx_hash_uidx ON deals(tx_hash) WHERE tx_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS deals_buyer_idx ON deals(buyer_id,id DESC);
+CREATE INDEX IF NOT EXISTS deals_seller_idx ON deals(seller_id,id DESC);
+CREATE INDEX IF NOT EXISTS deals_status_idx ON deals(status,updated_at DESC);
 CREATE INDEX IF NOT EXISTS deals_payment_watch_idx ON deals(status,created_at) WHERE status='awaiting_payment';
 CREATE TABLE IF NOT EXISTS deal_events (
  id BIGSERIAL PRIMARY KEY,
@@ -159,7 +162,9 @@ def _card(row, wallet: str):
         lines += ["", f"Чек-код: <code>{html.escape(row['payment_code'] or '')}</code>",
                   "Отправляйте точную сумму TON с этим комментарием."]
     if row["status"] in ("secured", "in_progress", "delivered", "completed_pending_payout", "paid_out"):
-        lines += ["", f"{STAR} <b>Оплата проверена в блокчейне TON.</b> Деньги поступили на кошелёк сейфа."]
+        lines += ["", f"{STAR} <b>Оплата проверена в блокчейне TON.</b> Средства поступили на кошелёк администратора — сейф сделки."]
+        if row["tx_hash"]:
+            lines.append("Хеш транзакции: <code>" + html.escape(str(row["tx_hash"]))[:24] + "…</code>")
     if row["status"] == "completed_pending_payout":
         lines += ["", "Комиссия рассчитана. Выплата продавцу ещё не отправлена автоматически."]
     if row["status"] == "paid_out":
@@ -170,7 +175,7 @@ def _card(row, wallet: str):
 async def _load_deal(db, deal_id: int):
     async with db.pool.acquire() as conn:
         return await conn.fetchrow("""
-            SELECT d.*,b.username AS buyer_username,s.username AS seller_username
+            SELECT d.*,b.username AS buyer_username,s.username AS seller_username,s.ton_wallet_address AS seller_wallet
             FROM deals d JOIN users b ON b.user_id=d.buyer_id
             JOIN users s ON s.user_id=d.seller_id WHERE d.id=$1
         """, deal_id)
@@ -416,6 +421,7 @@ def register_deals(dp, bot, db, ton_wallet: str):
                         f"Сделка #{deal_id}\n"
                         f"Комиссия к удержанию: {fmt_ton(row['commission_nano'])} TON\n"
                         f"Продавцу: {fmt_ton(row['seller_nano'])} TON\n"
+                        f"Кошелёк продавца: {row['seller_wallet'] or 'не указан'}\n"
                         "Выплата не отправлена: кошелёк подписи исходящих транзакций не настроен.")
                 except Exception:
                     log.warning("Could not notify admin about payout %s", deal_id)

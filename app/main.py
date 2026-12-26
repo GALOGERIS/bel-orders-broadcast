@@ -40,7 +40,9 @@ class Flow(StatesGroup):
     campaign_schedule = State()
     edit_repeats = State()
     edit_days = State()
+    scam_search = State()
     scam_target = State()
+    scam_category = State()
     scam_evidence = State()
 
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -1077,10 +1079,49 @@ def parse_scam_target(raw: str):
         return ("username", value.lower(), "@" + value)
     return None
 
+SCAM_MENU = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="🔎 Проверить аккаунт", callback_data="scam_search")],
+    [InlineKeyboardButton(text="🚩 Подать жалобу", callback_data="scam_report")],
+    [InlineKeyboardButton(text="ℹ️ Как это работает", callback_data="scam_rules")],
+    [InlineKeyboardButton(text="🏠 Главное меню", callback_data="home")]
+])
+SCAM_CANCEL = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="✖️ Отменить", callback_data="scam_cancel")]
+])
+
 @dp.callback_query(F.data == 'scaminfo')
 async def scam_info(c: CallbackQuery):
-    await c.message.answer('🛡 <b>UTRONIX SCAM BASE</b>\nПроверка: <code>/scam @username</code> или <code>/scam Telegram_ID</code>.\nЖалоба с обязательным доказательством: <code>/report</code>.\n\nПубликуются только жалобы, одобренные администратором. Отсутствие записи не гарантирует безопасность сделки.')
     await c.answer()
+    await c.message.answer(
+        "🛡 <b>UTRONIX SCAM BASE</b>\n"
+        "Проверяйте профиль перед сделкой или отправляйте доказательства подозрительной активности.\n\n"
+        "Выберите действие:",
+        reply_markup=SCAM_MENU
+    )
+
+@dp.callback_query(F.data == "scam_rules")
+async def scam_rules(c: CallbackQuery):
+    await c.answer()
+    await c.message.answer(
+        "<b>Как работает SCAM BASE</b>\n"
+        "• Поиск проверяет только одобренные модератором записи.\n"
+        "• Жалобы сначала проверяются администрацией.\n"
+        "• Отсутствие совпадений не гарантирует безопасность.\n"
+        "• Отправляйте только материалы, относящиеся к конкретной сделке или аккаунту.",
+        reply_markup=SCAM_MENU
+    )
+
+@dp.callback_query(F.data == "scam_search")
+async def scam_search_start(c: CallbackQuery, state: FSMContext):
+    await c.answer()
+    await state.clear()
+    await state.set_state(Flow.scam_search)
+    await c.message.answer(
+        "🔎 <b>Проверка аккаунта</b>\n"
+        "Пришлите одним сообщением @username, Telegram ID или ссылку на профиль t.me.\n"
+        "Например: <code>@username</code>",
+        reply_markup=SCAM_CANCEL
+    )
 
 @dp.message(Command("scam"))
 async def scam_command(m: Message, state: FSMContext):
@@ -1089,7 +1130,25 @@ async def scam_command(m: Message, state: FSMContext):
     if len(parts) == 2:
         await scam_lookup(m, parts[1])
     else:
-        await m.answer("Проверить аккаунт: /scam @username, /scam 123456789 или /scam https://t.me/username")
+        await state.clear()
+        await state.set_state(Flow.scam_search)
+        await m.answer(
+            "🔎 <b>Проверка аккаунта</b>\n"
+            "Пришлите @username, Telegram ID или ссылку на профиль t.me.",
+            reply_markup=SCAM_CANCEL
+        )
+
+@dp.message(Flow.scam_search)
+async def scam_search_input(m: Message, state: FSMContext):
+    parsed = parse_scam_target(m.text or "")
+    if not parsed:
+        return await m.answer(
+            "Не получилось распознать профиль.\n"
+            "Отправьте @username, числовой Telegram ID или ссылку вида https://t.me/username.",
+            reply_markup=SCAM_CANCEL
+        )
+    await state.clear()
+    await scam_lookup(m, m.text)
 
 async def scam_lookup(m: Message, raw: str):
     parsed = parse_scam_target(raw)
@@ -1162,22 +1221,71 @@ async def scam_lookup(m: Message, raw: str):
                 log.exception("Could not send approved scam evidence for target %s", label)
                 await m.answer("⚠️ Запись найдена, но доказательство не удалось прикрепить. Сообщите администратору.")
 
+@dp.callback_query(F.data == "scam_report")
+async def scam_report_start_callback(c: CallbackQuery, state: FSMContext):
+    await c.answer()
+    await state.clear()
+    await state.set_state(Flow.scam_target)
+    await c.message.answer(
+        "🚩 <b>Новая жалоба</b>\n"
+        "Шаг 1 из 3 — <b>кого проверяем?</b>\n"
+        "Пришлите @username, Telegram ID или ссылку на профиль.",
+        reply_markup=SCAM_CANCEL
+    )
+
 @dp.message(Command("report"))
 async def scam_report_start(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear()
     await state.set_state(Flow.scam_target)
-    await m.answer("🛡 <b>Новая жалоба в UTRONIX SCAM BASE</b>\nОтправьте @username, Telegram ID или ссылку на профиль.")
+    await m.answer(
+        "🚩 <b>Новая жалоба</b>\n"
+        "Шаг 1 из 3 — <b>кого проверяем?</b>\n"
+        "Пришлите @username, Telegram ID или ссылку на профиль.",
+        reply_markup=SCAM_CANCEL
+    )
 
 @dp.message(Flow.scam_target)
 async def scam_target_input(m: Message, state: FSMContext):
     parsed = parse_scam_target(m.text or "")
     if not parsed:
-        return await m.answer("Не распознал профиль. Нужны @username, Telegram ID или ссылка t.me.")
+        return await m.answer(
+            "Не распознал профиль. Нужны @username, Telegram ID или ссылка t.me.\n"
+            "Попробуйте ещё раз или отмените действие.",
+            reply_markup=SCAM_CANCEL
+        )
     kind, value, label = parsed
     await state.update_data(scam_kind=kind, scam_value=value, scam_label=label)
+    await state.set_state(Flow.scam_category)
+    rows = [[InlineKeyboardButton(text=cat, callback_data=f"scamcat:{i}")]
+            for i, cat in enumerate(SCAM_CATEGORIES)]
+    rows.append([InlineKeyboardButton(text="✖️ Отменить", callback_data="scam_cancel")])
+    await m.answer(
+        f"🚩 <b>Шаг 2 из 3 — причина жалобы</b>\n"
+        f"Профиль: <code>{html.escape(label)}</code>\n"
+        "Выберите наиболее подходящую категорию:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
+
+@dp.callback_query(F.data.startswith("scamcat:"))
+async def scam_category_selected(c: CallbackQuery, state: FSMContext):
+    if await state.get_state() != Flow.scam_category.state:
+        return await c.answer("Сначала начните подачу жалобы заново.", show_alert=True)
+    try:
+        index = int(c.data.split(":", 1)[1])
+        category = SCAM_CATEGORIES[index]
+    except (ValueError, IndexError):
+        return await c.answer("Категория не найдена.", show_alert=True)
+    await state.update_data(scam_category=category)
     await state.set_state(Flow.scam_evidence)
-    await m.answer("Теперь приложите доказательство: фото, документ или ссылку на материалы. Без доказательства отправить жалобу нельзя. Можно отправить файл/фото с подписью-ссылкой.")
+    await c.answer()
+    await c.message.answer(
+        "🚩 <b>Шаг 3 из 3 — доказательство</b>\n"
+        f"Категория: <b>{html.escape(category)}</b>\n\n"
+        "Пришлите фото, документ или ссылку на доказательство.\n"
+        "При необходимости добавьте пояснение к фото/файлу в подписи.",
+        reply_markup=SCAM_CANCEL
+    )
 
 @dp.message(Flow.scam_evidence)
 async def scam_evidence_input(m: Message, state: FSMContext):
@@ -1190,18 +1298,32 @@ async def scam_evidence_input(m: Message, state: FSMContext):
     elif m.text and re.search(r"https?://\S+", m.text):
         evidence, evidence_type = m.text.strip()[:2000], "link"
     if not evidence:
-        return await m.answer("Нужно доказательство: отправьте фото, документ или сообщение со ссылкой https://…")
+        return await m.answer(
+            "Нужно приложить фото, документ или ссылку https://…\n"
+            "Жалоба отправится на проверку только вместе с доказательством.",
+            reply_markup=SCAM_CANCEL
+        )
     data = await state.get_data()
     async with db.pool.acquire() as conn:
         rid = await conn.fetchval(
-            """INSERT INTO scam_reports(reporter_id,target_username,target_id,evidence,evidence_type,status)
-               VALUES($1,$2,$3,$4,$5,'pending') RETURNING id""",
+            """INSERT INTO scam_reports(reporter_id,target_username,target_id,evidence,evidence_type,category,status)
+               VALUES($1,$2,$3,$4,$5,$6,'pending') RETURNING id""",
             m.from_user.id, data["scam_value"] if data["scam_kind"] == "username" else None,
-            data["scam_value"] if data["scam_kind"] == "id" else None, evidence, evidence_type
+            data["scam_value"] if data["scam_kind"] == "id" else None, evidence, evidence_type,
+            data.get("scam_category") or "Другое"
         )
     await state.clear()
-    await db.log_event(m.from_user.id, "scam_report_submitted", "scam_report", str(rid), {"target": data["scam_label"], "evidence_type": evidence_type})
-    await m.answer(f"✅ Жалоба <b>#{rid}</b> отправлена на модерацию. До проверки администратора она не отображается в поиске.")
+    await db.log_event(m.from_user.id, "scam_report_submitted", "scam_report", str(rid),
+                       {"target": data["scam_label"], "evidence_type": evidence_type,
+                        "category": data.get("scam_category")})
+    await m.answer(
+        f"✅ <b>Жалоба #{rid} отправлена</b>\n"
+        f"Профиль: <code>{html.escape(data['scam_label'])}</code>\n"
+        f"Категория: <b>{html.escape(data.get('scam_category') or 'Другое')}</b>\n"
+        "Статус: ожидает проверки администратора.\n"
+        "До одобрения запись не появится в поиске.",
+        reply_markup=SCAM_MENU
+    )
     admins = await db.admin_ids()
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{rid}"),
@@ -1210,13 +1332,30 @@ async def scam_evidence_input(m: Message, state: FSMContext):
     target_desc = html.escape(data["scam_label"])
     for admin_id in admins:
         try:
-            await bot.send_message(admin_id, f"🛡 <b>Новая жалоба #{rid}</b>\nЦель: {target_desc}\nОтправитель ID: <code>{m.from_user.id}</code>\nТип доказательства: {evidence_type}", reply_markup=keyboard)
+            await bot.send_message(
+                admin_id,
+                f"🛡 <b>Новая жалоба #{rid}</b>\n"
+                f"Цель: {target_desc}\n"
+                f"Категория: <b>{html.escape(data.get('scam_category') or 'Другое')}</b>\n"
+                f"Отправитель ID: <code>{m.from_user.id}</code>\n"
+                f"Тип доказательства: {evidence_type}",
+                reply_markup=keyboard
+            )
             if evidence_type in ("photo", "document"):
-                await bot.send_document(admin_id, evidence) if evidence_type == "document" else await bot.send_photo(admin_id, evidence)
+                if evidence_type == "document":
+                    await bot.send_document(admin_id, evidence)
+                else:
+                    await bot.send_photo(admin_id, evidence)
             else:
                 await bot.send_message(admin_id, html.escape(evidence))
         except Exception:
             log.exception("Could not notify admin %s about scam report %s", admin_id, rid)
+
+@dp.callback_query(F.data == "scam_cancel")
+async def scam_cancel(c: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await c.answer("Действие отменено")
+    await c.message.answer("Действие отменено. Вы можете начать заново.", reply_markup=SCAM_MENU)
 
 @dp.callback_query(F.data.startswith("scamapprove:"))
 async def scam_approve(c: CallbackQuery):
@@ -1232,7 +1371,7 @@ async def scam_approve(c: CallbackQuery):
             await conn.execute(
                 """INSERT INTO scam_records(target_username,target_id,category,source_report_id)
                    VALUES($1,$2,$3,$4) ON CONFLICT(source_report_id) DO NOTHING""",
-                report["target_username"], report["target_id"], "Проверенная жалоба", rid
+                report["target_username"], report["target_id"], report["category"] or "Другое", rid
             )
     await db.log_event(c.from_user.id, "scam_report_approved", "scam_report", str(rid))
     await c.message.edit_reply_markup(reply_markup=None)

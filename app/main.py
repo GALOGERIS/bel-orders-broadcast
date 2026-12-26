@@ -453,7 +453,7 @@ async def campaign_days(m: Message, state: FSMContext):
     if not 1 <= days <= MAX_DAYS: return await m.answer(f'Допустимо от 1 до {MAX_DAYS} дней.')
     await state.update_data(days=days)
     await state.set_state(Flow.campaign_schedule)
-    await m.answer('Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (московское время (МСК, UTC+3)).')
+    await m.answer('Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (по московскому времени (МСК, UTC+3)).')
 
 
 @dp.message(Flow.campaign_schedule)

@@ -1167,7 +1167,7 @@ async def scam_case(c: CallbackQuery):
         """, rid)
         if not report:
             return await c.message.answer("Жалоба не найдена.")
-        if report["reporter_id"] != c.from_user.id and not await db.is_admin(c.from_user.id):
+        if report["reporter_id"] != c.from_user.id and not await db.is_scam_admin(c.from_user.id):
             return await c.message.answer("Эта карточка доступна только автору жалобы и администраторам.")
         related = await conn.fetch("""
             SELECT id,category,status,created_at,reviewed_by,reviewed_at
@@ -1196,7 +1196,7 @@ async def scam_case(c: CallbackQuery):
         dt = item["created_at"].astimezone(TZ).strftime("%d.%m.%Y")
         lines.append(f"#{item['id']} · {html.escape(item['category'])} · {labels.get(item['status'], item['status'])} · {dt}")
     buttons = []
-    if report["status"] == "pending" and await db.is_admin(c.from_user.id):
+    if report["status"] == "pending" and await db.is_scam_admin(c.from_user.id):
         buttons.append([
             InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{rid}"),
             InlineKeyboardButton(text="❌ Отклонить", callback_data=f"scamreject:{rid}")
@@ -1252,6 +1252,71 @@ async def scam_search_start(c: CallbackQuery, state: FSMContext):
         "Например: <code>@username</code>",
         reply_markup=SCAM_CANCEL
     )
+
+@dp.message(Command("scamadmin_add"))
+async def scamadmin_add(m: Message):
+    if not await db.is_admin(m.from_user.id):
+        return await m.answer("Назначать администраторов SCAM BASE может только главный администратор бота.")
+    parts=(m.text or "").split(maxsplit=1)
+    if len(parts)!=2 or not parts[1].strip().isdigit():
+        return await m.answer("Формат: /scamadmin_add TELEGRAM_ID")
+    uid=int(parts[1].strip())
+    if await db.is_admin(uid):
+        return await m.answer("Этот пользователь уже главный администратор бота.")
+    async with db.pool.acquire() as conn:
+        await conn.execute("INSERT INTO scam_admins(user_id,added_by) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET added_by=EXCLUDED.added_by",uid,m.from_user.id)
+    await db.log_event(m.from_user.id,"scam_admin_added","user",str(uid))
+    await m.answer(f"✅ Пользователь <code>{uid}</code> назначен администратором SCAM BASE.")
+    try: await bot.send_message(uid,"Вам выданы права администратора UTRONIX SCAM BASE. Для добавления записи используйте: скам @username и приложите доказательство.")
+    except Exception: pass
+
+@dp.message(Command("scamadmin_remove"))
+async def scamadmin_remove(m: Message):
+    if not await db.is_admin(m.from_user.id):
+        return await m.answer("Снимать администраторов SCAM BASE может только главный администратор бота.")
+    parts=(m.text or "").split(maxsplit=1)
+    if len(parts)!=2 or not parts[1].strip().isdigit():
+        return await m.answer("Формат: /scamadmin_remove TELEGRAM_ID")
+    uid=int(parts[1].strip())
+    async with db.pool.acquire() as conn:
+        result=await conn.execute("DELETE FROM scam_admins WHERE user_id=$1",uid)
+    await db.log_event(m.from_user.id,"scam_admin_removed","user",str(uid))
+    await m.answer("✅ Права администратора SCAM BASE сняты." if result.endswith("1") else "Этот пользователь не был администратором SCAM BASE.")
+
+@dp.message(F.text.regexp(r"(?i)^скам\\s+"))
+@dp.message(F.caption.regexp(r"(?i)^скам\\s+"))
+async def scam_admin_add_record(m: Message):
+    if not await db.is_scam_admin(m.from_user.id):
+        return await m.answer("Добавлять записи через «скам @username» могут только администраторы SCAM BASE.")
+    raw=(m.caption or m.text or "").strip()
+    match=re.match(r"(?i)^скам\\s+(@?[A-Za-z0-9_]{5,32}|https?://t\\.me/[A-Za-z0-9_]{5,32})(?:\\s+([\\s\\S]*))?$",raw)
+    if not match:
+        return await m.answer("Формат: скам @username, затем описание/ссылка или приложите фото/документ с пояснением.")
+    parsed=parse_scam_target(match.group(1))
+    if not parsed or parsed[0]!="username":
+        return await m.answer("Нужен username или ссылка t.me/username.")
+    _,username,label=parsed
+    details=(match.group(2) or "").strip()[:3000]
+    if m.photo:
+        evidence,evidence_type=m.photo[-1].file_id,"photo"
+    elif m.document:
+        evidence,evidence_type=m.document.file_id,"document"
+    elif re.search(r"https?://\\S+",details):
+        evidence,evidence_type=details,"link"
+    elif details:
+        evidence,evidence_type=details,"text"
+    else:
+        return await m.answer("Добавьте подтверждение: текст с описанием, ссылку, фото или документ.")
+    async with db.pool.acquire() as conn:
+        async with conn.transaction():
+            rid=await conn.fetchval("""INSERT INTO scam_reports
+                (reporter_id,target_username,evidence,evidence_type,category,status,reviewed_by,reviewed_at,details)
+                VALUES($1,$2,$3,$4,'Добавлено администратором','approved',$1,now(),$5) RETURNING id""",
+                m.from_user.id,username,evidence,evidence_type,details or None)
+            record_id=await conn.fetchval("""INSERT INTO scam_records(target_username,category,source_report_id)
+                VALUES($1,'Добавлено администратором',$2) RETURNING id""",username,rid)
+    await db.log_event(m.from_user.id,"scam_admin_record_added","scam_record",str(record_id),{"username":username,"evidence_type":evidence_type,"report_id":rid})
+    await m.answer(f"✅ Запись <b>#{record_id}</b> добавлена в SCAM BASE. Профиль: <code>{html.escape(label)}</code>. Добавил администратор ID <code>{m.from_user.id}</code>.")
 
 @dp.message(Command("scam"))
 async def scam_command(m: Message, state: FSMContext):
@@ -1612,6 +1677,56 @@ async def scam_plain_username(m: Message):
     # Convenience lookup only when no other FSM flow is active.
     await scam_lookup(m, m.text)
 
+
+
+
+@dp.message(F.new_chat_members)
+async def scam_new_members_monitor(m: Message):
+    # Проверяем только новых участников относительно одобренных профилей базы.
+    if not m.new_chat_members or m.chat.type not in ("group","supergroup"):
+        return
+    admins=await db.scam_admin_ids()
+    if not admins:
+        return
+    async with db.pool.acquire() as conn:
+        records=await conn.fetch("SELECT id,target_username FROM scam_records WHERE target_username IS NOT NULL")
+    if not records:
+        return
+    import difflib
+    for member in m.new_chat_members:
+        username=(member.username or "").strip().lower()
+        if len(username)<5:
+            continue
+        matches=[]
+        for rec in records:
+            known=(rec["target_username"] or "").strip().lower()
+            if not known:
+                continue
+            ratio=difflib.SequenceMatcher(None,username,known).ratio()
+            if username==known or ratio>=0.90:
+                matches.append((rec["id"],known,ratio))
+        if not matches:
+            continue
+        matches.sort(key=lambda x:(x[2],x[0]),reverse=True)
+        record_id,known,ratio=matches[0]
+        async with db.pool.acquire() as conn:
+            inserted=await conn.fetchval("""INSERT INTO scam_chat_alerts(chat_id,user_id,record_id)
+                VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING user_id""",m.chat.id,member.id,record_id)
+        if not inserted:
+            continue
+        mentions=" ".join(f'<a href="tg://user?id={uid}">администратор</a>' for uid in admins)
+        member_name=html.escape(member.full_name or "пользователь")
+        member_link=f'<a href="tg://user?id={member.id}">{member_name}</a>'
+        similarity="точное совпадение username" if username==known else f"похожий username ({round(ratio*100)}%)"
+        try:
+            await m.answer(
+                "⚠️ <b>UTRONIX SCAM BASE — возможное совпадение</b>\\n"
+                f"Новый участник: {member_link} (@{html.escape(username)})\\n"
+                f"Профиль в базе: <code>@{html.escape(known)}</code> · запись #{record_id}\\n"
+                f"Причина: {similarity}. Это сигнал для ручной проверки, а не подтверждение, что аккаунты принадлежат одному человеку.\\n"
+                f"{mentions}",disable_web_page_preview=True)
+        except Exception:
+            log.exception("Could not post SCAM BASE group alert in chat %s",m.chat.id)
 
 @dp.message(F.text.in_({
     '✉️ Новая рассылка', '⏱ Мои рассылки', '📡 Каналы', '👤 Профиль', '🛡 SCAM BASE',

@@ -965,7 +965,7 @@ def parse_scam_target(raw: str):
 
 @dp.callback_query(F.data == 'scaminfo')
 async def scam_info(c: CallbackQuery):
-    await c.message.answer('🛡 <b>UTRONIX SCAM BASE</b>\\nПроверка: <code>/scam @username</code> или <code>/scam Telegram_ID</code>.\\nЖалоба с обязательным доказательством: <code>/report</code>.\\n\\nПубликуются только жалобы, одобренные администратором. Отсутствие записи не гарантирует безопасность сделки.')
+    await c.message.answer('🛡 <b>UTRONIX SCAM BASE</b>\nПроверка: <code>/scam @username</code> или <code>/scam Telegram_ID</code>.\nЖалоба с обязательным доказательством: <code>/report</code>.\n\nПубликуются только жалобы, одобренные администратором. Отсутствие записи не гарантирует безопасность сделки.')
     await c.answer()
 
 @dp.message(Command("scam"))

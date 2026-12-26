@@ -992,27 +992,22 @@ async def scam_lookup(m: Message, raw: str):
     target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
     if rows:
         cats = ", ".join(dict.fromkeys(r["category"] for r in rows if r["category"]))
-        card = scam_card("RECORD", target, str(value) if kind == "id" else (str(rows[0]["target_id"] or "")), len(rows), cats)
-        await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"),
-            caption=(
-                '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji> <b>ВНИМАНИЕ</b> <tg-emoji emoji-id="5240234837016596580">⚡️</tg-emoji>\n\n'
-                '<tg-emoji emoji-id="6208559308666315146">❗</tg-emoji> <b>В базе есть проверенная запись</b>\n'
-                f'Профиль: {html.escape(target)}\n'
-                f'Одобренных записей: <b>{len(rows)}</b>\n'
-                f'Категории: {html.escape(cats or "—")} <tg-emoji emoji-id="5240351754616331784">⚡️</tg-emoji>\n\n'
-                'Это сведения из базы UTRONIX SCAM BASE, а не юридическое заключение. '
-                '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji>'
-            ))
+        text = (
+            '⚡️ <b>ВНИМАНИЕ</b> ⚡️\\n\\n'
+            '❗ <b>В базе есть проверенная запись</b>\\n'
+            f'Профиль: {html.escape(target)}\\n'
+            f'Одобренных записей: <b>{len(rows)}</b>\\n'
+            f'Категории: {html.escape(cats or "—")} ✅\\n\\n'
+            'Это сведения из базы UTRONIX SCAM BASE, а не юридическое заключение. 🤝'
+        )
     else:
-        card = scam_card("CLEAN", target, str(value) if kind == "id" else "")
-        await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"),
-            caption=(
-                '<tg-emoji emoji-id="5240353678761679233">⚡️</tg-emoji> <b>ПРОВЕРКА ПРОЙДЕНА</b>\n\n'
-                '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> <b>Совпадений не найдено</b>\n'
-                f'Профиль: {html.escape(target)}\n\n'
-                'Это означает только отсутствие одобренных записей в нашей базе, а не гарантию безопасности. '
-                '<tg-emoji emoji-id="5239992119824762362">⚡️</tg-emoji>'
-            ))
+        text = (
+            '⚡️ <b>ПРОВЕРКА ПРОЙДЕНА</b> ⚡️\\n\\n'
+            '✅ <b>Совпадений не найдено</b>\\n'
+            f'Профиль: {html.escape(target)}\\n\\n'
+            'Это означает только отсутствие одобренных записей в нашей базе, а не гарантию безопасности. 🤝'
+        )
+    await m.answer(text)
 
 @dp.message(Command("report"))
 async def scam_report_start(m: Message, state: FSMContext):

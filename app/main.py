@@ -1032,8 +1032,10 @@ async def scam_lookup(m: Message, raw: str):
                 elif evidence_type == "document":
                     await m.answer_document(evidence, caption=proof_caption)
                 elif evidence_type == "link":
+                    evidence_url = str(evidence).strip()
+                    safe_url = html.escape(evidence_url, quote=True)
                     await m.answer(
-                        proof_caption + "\\n" + html.escape(str(evidence)),
+                        proof_caption + "\\n<a href=\"" + safe_url + "\">Открыть доказательство</a>\\n" + safe_url,
                         disable_web_page_preview=True
                     )
             except Exception:

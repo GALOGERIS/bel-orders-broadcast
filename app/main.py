@@ -373,7 +373,7 @@ async def access_list(c: CallbackQuery):
             lines.append(f'• {html.escape(label)} {name} — <code>{row["user_id"]}</code>')
         lines.append('')
         lines.append('Команды: /grant @username и /revoke @username')
-        await c.message.answer('\\n'.join(lines))
+        await c.message.answer('\n'.join(lines))
     await c.answer()
 
 @dp.callback_query(F.data == 'stats')

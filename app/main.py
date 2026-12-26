@@ -243,50 +243,55 @@ async def cancel(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == 'profile')
 async def profile(c: CallbackQuery):
-    uid = c.from_user.id
-    admin = await db.is_admin(uid)
-    async with db.pool.acquire() as conn:
-        user = await conn.fetchrow("SELECT username, first_name, access_granted, created_at FROM users WHERE user_id=$1", uid)
-        totals = await conn.fetchrow("""
-            SELECT count(*) AS total,
-                   count(*) FILTER (WHERE status='active') AS active,
-                   count(*) FILTER (WHERE status='paused') AS paused,
-                   count(*) FILTER (WHERE status='completed') AS completed
-            FROM campaigns WHERE owner_user_id=$1
-        """, uid)
-        deliveries = await conn.fetchrow("""
-            SELECT count(*) FILTER (WHERE status='sent') AS sent,
-                   count(*) FILTER (WHERE status='failed') AS failed
-            FROM deliveries d JOIN campaigns ca ON ca.id=d.campaign_id
-            WHERE ca.owner_user_id=$1
-        """, uid)
-    if not user:
-        await db.register_user(uid, c.from_user.username, c.from_user.first_name)
-        user = {"username": c.from_user.username, "first_name": c.from_user.first_name,
-                "access_granted": False, "created_at": None}
-    label = ("@" + user["username"]) if user["username"] else (user["first_name"] or "Пользователь")
-    access = "Администратор" if admin else ("Пожизненный доступ активен" if user["access_granted"] else "Доступ не приобретён")
-    created = user["created_at"].strftime("%d.%m.%Y") if user["created_at"] else "—"
-    await c.message.answer(
-        f'<b>👤 Личный кабинет UTRONIX PULSE</b>\n'
-        f'Пользователь: {html.escape(label)}\n'
-        f'ID: <code>{uid}</code>\n'
-        f'Статус доступа: <b>{access}</b>\n'
-        f'В системе с: {created}\n\n'
-        f'<b>Мои рассылки</b>\n'
-        f'• Всего: {totals["total"]}\n'
-        f'• Активные: {totals["active"]}\n'
-        f'• На паузе: {totals["paused"]}\n'
-        f'• Завершённые: {totals["completed"]}\n\n'
-        f'<b>Публикации</b>\n'
-        f'• Успешно: {deliveries["sent"]}\n'
-        f'• С ошибками: {deliveries["failed"]}',
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📋 Мои рассылки", callback_data="campaigns")],
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="home")]
-        ])
-    )
+    # Сразу закрываем Telegram callback, чтобы кнопка не зависала при запросе к БД.
     await c.answer()
+    uid = c.from_user.id
+    try:
+        await db.register_user(uid, c.from_user.username, c.from_user.first_name)
+        admin = await db.is_admin(uid)
+        async with db.pool.acquire() as conn:
+            user = await conn.fetchrow(
+                "SELECT username, first_name, access_granted, created_at FROM users WHERE user_id=$1", uid
+            )
+            totals = await conn.fetchrow("""
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE status='active') AS active,
+                       count(*) FILTER (WHERE status='paused') AS paused,
+                       count(*) FILTER (WHERE status='completed') AS completed
+                FROM campaigns WHERE owner_user_id=$1
+            """, uid)
+            deliveries = await conn.fetchrow("""
+                SELECT count(*) FILTER (WHERE status='sent') AS sent,
+                       count(*) FILTER (WHERE status='failed') AS failed
+                FROM deliveries d JOIN campaigns ca ON ca.id=d.campaign_id
+                WHERE ca.owner_user_id=$1
+            """, uid)
+
+        label = ("@" + user["username"]) if user["username"] else (user["first_name"] or "Пользователь")
+        access = "Администратор" if admin else ("Пожизненный доступ активен" if user["access_granted"] else "Доступ не приобретён")
+        created = user["created_at"].strftime("%d.%m.%Y") if user["created_at"] else "—"
+        await c.message.answer(
+            f'<b>👤 Личный кабинет UTRONIX PULSE</b>\\n'
+            f'Пользователь: {html.escape(label)}\\n'
+            f'ID: <code>{uid}</code>\\n'
+            f'Статус доступа: <b>{access}</b>\\n'
+            f'В системе с: {created}\\n\\n'
+            f'<b>Мои рассылки</b>\\n'
+            f'• Всего: {totals["total"]}\\n'
+            f'• Активные: {totals["active"]}\\n'
+            f'• На паузе: {totals["paused"]}\\n'
+            f'• Завершённые: {totals["completed"]}\\n\\n'
+            f'<b>Публикации</b>\\n'
+            f'• Успешно: {deliveries["sent"]}\\n'
+            f'• С ошибками: {deliveries["failed"]}',
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📋 Мои рассылки", callback_data="campaigns")],
+                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="home")]
+            ])
+        )
+    except Exception:
+        log.exception("Failed to load profile for user_id=%s", uid)
+        await c.message.answer("Не удалось загрузить профиль из-за ошибки базы данных. Ошибка записана в журнал бота; администратор сможет проверить её по логам.")
 
 @dp.callback_query(F.data == 'home')
 async def home(c: CallbackQuery):

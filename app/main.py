@@ -917,39 +917,112 @@ async def stats(c: CallbackQuery):
 # ===================== UTRONIX SCAM BASE =====================
 SCAM_CATEGORIES = ["Оплата без товара/услуги", "Подмена условий сделки", "Фишинг/кража аккаунта", "Другое"]
 
-def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, categories: str = "") -> bytes:
-    """Create a deterministic local PNG status card; no external image service."""
-    w, h = 1080, 620
+def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, categories: str = "", avatar: bytes | None = None) -> bytes:
+    """Render a premium dark glassmorphism SCAM BASE card."""
+    w, h = 1200, 720
     alert = status == "RECORD"
-    bg = (15, 17, 22)
-    accent = (255, 75, 82) if alert else (75, 220, 150)
-    im = Image.new("RGB", (w, h), bg)
+    accent = (255, 91, 112) if alert else (78, 231, 173)
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    top, bottom = (8, 13, 24), (10, 25, 30)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        color = tuple(int(top[i] * (1-t) + bottom[i] * t) for i in range(3))
+        for x in range(w):
+            px[x, y] = color
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((720, -220, 1390, 430), fill=(*accent, 78))
+    gd.ellipse((-260, 390, 510, 1040), fill=(42, 116, 160, 62))
+    glow = glow.filter(ImageFilter.GaussianBlur(105))
+    im = Image.alpha_composite(im.convert("RGBA"), glow)
     dr = ImageDraw.Draw(im)
     try:
-        regular = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
-        bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 46)
-        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
+        regular = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 27)
+        medium = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 23)
+        bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 43)
+        brand = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 19)
     except Exception:
-        regular = bold = small = ImageFont.load_default()
-    dr.rounded_rectangle((24, 24, w-24, h-24), radius=34, outline=accent, width=4)
-    dr.text((64, 58), "UTRONIX", font=bold, fill=(245, 247, 250))
-    dr.text((64, 116), "SCAM BASE  /  ПРОВЕРКА АККАУНТА", font=small, fill=(160, 170, 182))
-    dr.line((64, 164, w-64, 164), fill=(55, 62, 72), width=2)
-    title = "ЕСТЬ ЗАПИСЬ В БАЗЕ" if alert else "ЗАПИСЕЙ НЕ НАЙДЕНО"
-    dr.text((64, 204), title, font=bold, fill=accent)
-    dr.text((64, 292), "Профиль: " + (target[:48] or "не указан"), font=regular, fill=(240, 242, 245))
-    if telegram_id:
-        dr.text((64, 346), "Telegram ID: " + telegram_id[:32], font=small, fill=(190, 198, 208))
-    if alert:
-        dr.text((64, 402), f"Одобренных записей: {count}", font=regular, fill=(240, 242, 245))
-        dr.text((64, 450), "Категории: " + (categories[:65] or "не указаны"), font=small, fill=(205, 210, 218))
+        regular = medium = bold = brand = small = ImageFont.load_default()
+    dr.rounded_rectangle((24, 24, w-24, h-24), radius=42, fill=(255, 255, 255, 13), outline=(255, 255, 255, 58), width=2)
+    dr.rounded_rectangle((48, 48, w-48, h-48), radius=34, fill=(8, 15, 25, 112), outline=(255, 255, 255, 25), width=2)
+    dr.text((82, 72), "UTRONIX", font=brand, fill=(246, 250, 255, 255))
+    dr.text((84, 119), "SCAM BASE  /  ACCOUNT INTELLIGENCE", font=small, fill=(154, 174, 192, 255))
+    pill_text = "ПРОВЕРЕННАЯ ЗАПИСЬ" if alert else "ПРОВЕРКА ПРОЙДЕНА"
+    pill_box = (790, 78, 1110, 128)
+    dr.rounded_rectangle(pill_box, radius=24, fill=(*accent, 30), outline=(*accent, 150), width=2)
+    bbox = dr.textbbox((0, 0), pill_text, font=small)
+    dr.text((pill_box[0] + (pill_box[2]-pill_box[0]-(bbox[2]-bbox[0]))/2, 92), pill_text, font=small, fill=(*accent, 255))
+    dr.line((82, 164, 1118, 164), fill=(255, 255, 255, 38), width=2)
+    cx, cy, radius = 190, 342, 112
+    dr.ellipse((cx-radius-8, cy-radius-8, cx+radius+8, cy+radius+8), fill=(*accent, 34), outline=(*accent, 205), width=4)
+    avatar_image = None
+    if avatar:
+        try:
+            avatar_image = Image.open(io.BytesIO(avatar)).convert("RGB")
+        except Exception:
+            avatar_image = None
+    if avatar_image:
+        side = min(avatar_image.size)
+        left, top_crop = (avatar_image.width-side)//2, (avatar_image.height-side)//2
+        avatar_image = avatar_image.crop((left, top_crop, left+side, top_crop+side)).resize((radius*2, radius*2), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (radius*2, radius*2), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, radius*2-1, radius*2-1), fill=255)
+        im.paste(avatar_image, (cx-radius, cy-radius), mask)
+        dr = ImageDraw.Draw(im)
     else:
-        dr.text((64, 402), "В проверенной базе совпадений нет.", font=regular, fill=(205, 215, 220))
-    dr.line((64, 520, w-64, 520), fill=(55, 62, 72), width=2)
-    dr.text((64, 542), "Результат поиска в базе, не гарантия безопасности сделки.", font=small, fill=(150, 160, 172))
+        dr.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=(29, 48, 62, 255), outline=(255, 255, 255, 80), width=2)
+        initials = (target.lstrip("@").strip()[:2] or "TG").upper()
+        ib = dr.textbbox((0, 0), initials, font=bold)
+        dr.text((cx-(ib[2]-ib[0])/2, cy-(ib[3]-ib[1])/2-5), initials, font=bold, fill=(235, 245, 250, 255))
+    dr.ellipse((cx+62, cy+62, cx+94, cy+94), fill=(*accent, 255), outline=(10, 18, 28, 255), width=5)
+    dr.text((345, 226), "ПРОФИЛЬ", font=small, fill=(135, 160, 180, 255))
+    dr.text((342, 264), (target or "Не указан")[:42], font=bold, fill=(248, 250, 255, 255))
+    if telegram_id:
+        dr.text((346, 329), "TELEGRAM ID", font=small, fill=(135, 160, 180, 255))
+        dr.text((346, 361), telegram_id[:30], font=regular, fill=(215, 226, 236, 255))
+    tiles = [(82, 455, 405, 590), (426, 455, 770, 590), (791, 455, 1118, 590)]
+    for box in tiles:
+        dr.rounded_rectangle(box, radius=22, fill=(255, 255, 255, 15), outline=(255, 255, 255, 35), width=2)
+    if alert:
+        dr.text((108, 475), "ОДОБРЕННЫХ ЗАПИСЕЙ", font=small, fill=(155, 175, 192, 255))
+        dr.text((108, 514), str(count), font=bold, fill=(*accent, 255))
+        dr.text((452, 475), "СТАТУС БАЗЫ", font=small, fill=(155, 175, 192, 255))
+        dr.text((452, 518), "ВНИМАНИЕ", font=regular, fill=(*accent, 255))
+        dr.text((817, 475), "КАТЕГОРИИ", font=small, fill=(155, 175, 192, 255))
+        dr.text((817, 518), (categories or "Не указаны")[:27], font=medium, fill=(235, 241, 247, 255))
+    else:
+        dr.text((108, 475), "РЕЗУЛЬТАТ", font=small, fill=(155, 175, 192, 255))
+        dr.text((108, 518), "0 совпадений", font=regular, fill=(*accent, 255))
+        dr.text((452, 475), "СТАТУС БАЗЫ", font=small, fill=(155, 175, 192, 255))
+        dr.text((452, 518), "ЧИСТО", font=regular, fill=(*accent, 255))
+        dr.text((817, 475), "ВАЖНО", font=small, fill=(155, 175, 192, 255))
+        dr.text((817, 518), "Нет одобренных записей", font=medium, fill=(235, 241, 247, 255))
+    dr.line((82, 625, 1118, 625), fill=(255, 255, 255, 34), width=2)
+    dr.text((84, 646), "Результат поиска в UTRONIX SCAM BASE · Не является гарантией безопасности сделки", font=small, fill=(145, 164, 181, 255))
     out = io.BytesIO()
-    im.save(out, format="PNG", optimize=True)
+    im.convert("RGB").save(out, format="PNG", optimize=True)
     return out.getvalue()
+
+
+async def scam_avatar(user_id: int | None) -> bytes | None:
+    """Fetch Telegram profile photo when the target's numeric ID is known."""
+    if not user_id:
+        return None
+    try:
+        photos = await bot.get_user_profile_photos(user_id=user_id, limit=1)
+        if not photos.photos:
+            return None
+        photo = photos.photos[0][-1]
+        file = await bot.get_file(photo.file_id)
+        buffer = io.BytesIO()
+        await bot.download_file(file.file_path, destination=buffer)
+        return buffer.getvalue() or None
+    except Exception:
+        log.info("Could not fetch Telegram avatar for user_id=%s", user_id, exc_info=True)
+        return None
+
 
 def parse_scam_target(raw: str):
     value = (raw or "").strip()
@@ -985,11 +1058,13 @@ async def scam_lookup(m: Message, raw: str):
     async with db.pool.acquire() as conn:
         if kind == "id":
             rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE sr.target_id=$1 ORDER BY sr.created_at DESC""", value)
-            identity = await conn.fetchrow("SELECT username FROM users WHERE user_id=$1", value)
+            identity = await conn.fetchrow("SELECT user_id,username,first_name FROM users WHERE user_id=$1", value)
         else:
             rows = await conn.fetch("""SELECT sr.target_username,sr.target_id,sr.category,sr.created_at,rep.evidence,rep.evidence_type FROM scam_records sr JOIN scam_reports rep ON rep.id=sr.source_report_id WHERE lower(sr.target_username)=$1 ORDER BY sr.created_at DESC""", value)
-            identity = None
+            identity = await conn.fetchrow("SELECT user_id,username,first_name FROM users WHERE lower(username)=$1 ORDER BY created_at DESC LIMIT 1", value)
     target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
+    avatar_user_id = int(value) if kind == "id" else (int(identity["user_id"]) if identity else (int(rows[0]["target_id"]) if rows and rows[0]["target_id"] else None))
+    avatar = await scam_avatar(avatar_user_id)
     # Telegram custom-emoji fallback text must match the emoji supplied by the owner.
     warning_banner = (
         '<tg-emoji emoji-id="5240152128831380666">⚡️</tg-emoji>'
@@ -1000,7 +1075,7 @@ async def scam_lookup(m: Message, raw: str):
     )
     if rows:
         cats = ", ".join(dict.fromkeys(r["category"] for r in rows if r["category"]))
-        card = scam_card("RECORD", target, str(value) if kind == "id" else (str(rows[0]["target_id"] or "")), len(rows), cats)
+        card = scam_card("RECORD", target, str(value) if kind == "id" else (str(rows[0]["target_id"] or "") if rows else ""), len(rows), cats, avatar=avatar)
         caption = (
             warning_banner + '\n'
             '<tg-emoji emoji-id="6208428784610189903">🇸🇻</tg-emoji> В базе есть проверенная запись\n'
@@ -1011,7 +1086,7 @@ async def scam_lookup(m: Message, raw: str):
             '<tg-emoji emoji-id="6208265077636734644">🇸🇻</tg-emoji>'
         )
     else:
-        card = scam_card("CLEAN", target, str(value) if kind == "id" else "")
+        card = scam_card("CLEAN", target, str(value) if kind == "id" else "", avatar=avatar)
         caption = (
             warning_banner + '\n'
             '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Совпадений не найдено\n'

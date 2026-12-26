@@ -261,8 +261,8 @@ async def profile(c: CallbackQuery):
                 FROM campaigns WHERE owner_user_id=$1
             """, uid)
             deliveries = await conn.fetchrow("""
-                SELECT count(*) FILTER (WHERE status='sent') AS sent,
-                       count(*) FILTER (WHERE status='failed') AS failed
+                SELECT count(*) FILTER (WHERE d.status='sent') AS sent,
+                       count(*) FILTER (WHERE d.status='failed') AS failed
                 FROM deliveries d JOIN campaigns ca ON ca.id=d.campaign_id
                 WHERE ca.owner_user_id=$1
             """, uid)

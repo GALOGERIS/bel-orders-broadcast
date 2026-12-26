@@ -29,37 +29,20 @@ EMOJI = {
     "💠": "5307554373457440075",
 }
 
-# The quote is appended only to milestone messages, never to every routine reply.
-QUOTES = (
-    (("добро пожаловать",), "UTRONIX PULSE — управление без лишнего шума."),
-    (("оплата подтверждена",), "Доступ открыт. Система всё проверила."),
-    (("кампания", "запущена"), "Публикации идут по расписанию."),
-    (("проверка пройдена",), "Сначала безопасность — затем доступ."),
-    (("заблокирован по глобальному списку",), "Правила едины во всех подключённых чатах."),
-    (("сообщение удалено",), "Чистота чата — общая ответственность."),
-    (("пожизненный доступ активирован",), "Ваш доступ подтверждён системой."),
-)
-
 _PROTECTED = re.compile(r"(<tg-emoji\b[^>]*>.*?</tg-emoji>|<[^>]+>)", re.I | re.S)
 _EMOJI_RE = re.compile("|".join(re.escape(x) for x in sorted(EMOJI, key=len, reverse=True)))
-_QUOTE_MARKER = "<!--utronix-quote-->"
 
 def stylize_text(value: str | None) -> str | None:
     if not value:
         return value
     text = value
-    lowered = re.sub(r"<[^>]+>", " ", text).casefold()
-    quote = next((q for keys, q in QUOTES if all(k in lowered for k in keys)), None)
-    if quote and _QUOTE_MARKER not in text:
-        text = text.rstrip() + f"\n\n<blockquote>“{quote}”</blockquote>" + _QUOTE_MARKER
-
     parts = _PROTECTED.split(text)
     for i in range(0, len(parts), 2):
         parts[i] = _EMOJI_RE.sub(
             lambda match: f'<tg-emoji emoji-id="{EMOJI[match.group(0)]}">{match.group(0)}</tg-emoji>',
             parts[i],
         )
-    return "".join(parts).replace(_QUOTE_MARKER, "")
+    return "".join(parts)
 
 class PresentationMiddleware:
     """Applies the bot's visual identity to all outgoing text and captions."""

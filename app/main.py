@@ -128,6 +128,7 @@ async def payment_watcher():
                         tx_lt = str(txid.get('lt') or tx.get('lt') or '')
                         if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
                             if await db.mark_invoice_paid(invoice['id'], tx_hash, tx_lt):
+                                await db.log_event(None, 'ton_payment_confirmed', 'invoice', str(invoice['id']), {'user_id': invoice['user_id'], 'tx_hash': tx_hash})
                                 try: await bot.send_message(invoice['user_id'], '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
                                 except Exception: log.exception('paid notification failed')
                         if ton_destination_matches(destination) and value == invoice['amount_nano'] and tx_hash:
@@ -556,6 +557,7 @@ async def toggle(c: CallbackQuery):
             await conn.execute("UPDATE campaigns SET status='active',next_run_at=now() WHERE id=$1",cid)
         else:
             return await c.answer('Кампания уже завершена',show_alert=True)
+    await db.log_event(c.from_user.id, 'campaign_status_changed', 'campaign', str(cid), {'status': 'paused' if status == 'active' else 'active'})
     await c.answer('Статус изменён'); await c.message.edit_reply_markup(reply_markup=None)
 
 @dp.callback_query(F.data.startswith('stop:'))
@@ -565,6 +567,7 @@ async def stop(c: CallbackQuery):
         result = await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND status IN ('active','paused') AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
     if not result.endswith('1'):
         return await c.answer('Рассылка не найдена, уже завершена или у вас нет доступа', show_alert=True)
+    await db.log_event(c.from_user.id, 'campaign_completed', 'campaign', str(cid))
     await c.answer('Кампания завершена')
     await c.message.edit_reply_markup(reply_markup=None)
 
@@ -791,31 +794,82 @@ async def stats(c: CallbackQuery):
 
 async def deliver(campaign, scheduled_at):
     async with db.pool.acquire() as conn:
-        channels=await conn.fetch('SELECT cc.chat_id FROM campaign_channels cc JOIN channels ch USING(chat_id) WHERE cc.campaign_id=$1 AND ch.active=TRUE',campaign['id'])
+        channels = await conn.fetch(
+            'SELECT cc.chat_id FROM campaign_channels cc JOIN channels ch USING(chat_id) WHERE cc.campaign_id=$1 AND ch.active=TRUE',
+            campaign['id']
+        )
+        owner_id = await conn.fetchval('SELECT owner_user_id FROM campaigns WHERE id=$1', campaign['id'])
+    failed_items = []
     for row in channels:
-        chat_id=row['chat_id']
+        chat_id = row['chat_id']
         async with db.pool.acquire() as conn:
-            exists=await conn.fetchval('SELECT EXISTS(SELECT 1 FROM deliveries WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3)',campaign['id'],chat_id,scheduled_at)
-            if exists: continue
-            await conn.execute("INSERT INTO deliveries(campaign_id,chat_id,scheduled_at,status) VALUES($1,$2,$3,'failed') ON CONFLICT DO NOTHING",campaign['id'],chat_id,scheduled_at)
-        status='sent'; error=None
-        try:
-            await bot.copy_message(chat_id=chat_id,from_chat_id=campaign['source_chat_id'],message_id=campaign['source_message_id'])
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(e.retry_after+1)
-            try: await bot.copy_message(chat_id=chat_id,from_chat_id=campaign['source_chat_id'],message_id=campaign['source_message_id'])
-            except Exception as ex: status='failed'; error=str(ex)[:500]
-        except (TelegramForbiddenError, TelegramBadRequest) as e:
-            status='failed'; error=str(e)[:500]
-            if isinstance(e,TelegramForbiddenError):
-                async with db.pool.acquire() as conn: await conn.execute('UPDATE channels SET active=FALSE WHERE chat_id=$1',chat_id)
-        except TelegramNetworkError as e:
-            status='failed'; error=str(e)[:500]
-        except Exception as e:
-            status='failed'; error=str(e)[:500]
+            exists = await conn.fetchval(
+                'SELECT EXISTS(SELECT 1 FROM deliveries WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3)',
+                campaign['id'], chat_id, scheduled_at
+            )
+            if exists:
+                continue
+            await conn.execute(
+                "INSERT INTO deliveries(campaign_id,chat_id,scheduled_at,status) VALUES($1,$2,$3,'failed') ON CONFLICT DO NOTHING",
+                campaign['id'], chat_id, scheduled_at
+            )
+        status = 'sent'
+        error = None
+        for attempt in range(3):
+            try:
+                await bot.copy_message(
+                    chat_id=chat_id,
+                    from_chat_id=campaign['source_chat_id'],
+                    message_id=campaign['source_message_id']
+                )
+                status = 'sent'
+                error = None
+                break
+            except TelegramRetryAfter as exc:
+                error = str(exc)[:500]
+                if attempt < 2:
+                    await asyncio.sleep(min(float(exc.retry_after) + 1, 60))
+                else:
+                    status = 'failed'
+            except TelegramNetworkError as exc:
+                error = str(exc)[:500]
+                if attempt < 2:
+                    await asyncio.sleep(2 ** (attempt + 1))
+                else:
+                    status = 'failed'
+            except (TelegramForbiddenError, TelegramBadRequest) as exc:
+                status = 'failed'
+                error = str(exc)[:500]
+                if isinstance(exc, TelegramForbiddenError):
+                    async with db.pool.acquire() as conn:
+                        await conn.execute('UPDATE channels SET active=FALSE WHERE chat_id=$1', chat_id)
+                break
+            except Exception as exc:
+                status = 'failed'
+                error = str(exc)[:500]
+                break
         async with db.pool.acquire() as conn:
-            await conn.execute('UPDATE deliveries SET status=$4,error=$5,sent_at=CASE WHEN $4=\'sent\' THEN now() ELSE NULL END WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3',campaign['id'],chat_id,scheduled_at,status,error)
+            await conn.execute(
+                "UPDATE deliveries SET status=$4,error=$5,sent_at=CASE WHEN $4='sent' THEN now() ELSE NULL END WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3",
+                campaign['id'], chat_id, scheduled_at, status, error
+            )
+        if status == 'failed':
+            failed_items.append((chat_id, error or 'Неизвестная ошибка'))
+            await db.log_event(None, 'delivery_failed', 'campaign', str(campaign['id']),
+                               {'chat_id': chat_id, 'error': error or 'unknown'})
         await asyncio.sleep(SEND_DELAY)
+    if failed_items and owner_id:
+        lines = [f'⚠️ <b>Проблемы при публикации рассылки #{campaign["id"]} — {html.escape(campaign["title"])}</b>',
+                 f'Не удалось отправить в каналов: {len(failed_items)}']
+        for chat_id, error in failed_items[:8]:
+            lines.append(f'• <code>{chat_id}</code>: {html.escape(error[:180])}')
+        if len(failed_items) > 8:
+            lines.append(f'И ещё ошибок: {len(failed_items) - 8}')
+        try:
+            await bot.send_message(owner_id, '\n'.join(lines))
+        except Exception:
+            log.exception('delivery failure notification failed for owner %s', owner_id)
+
 
 async def scheduler():
     while True:

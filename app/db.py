@@ -91,6 +91,25 @@ async def init(dsn: str):
         await c.execute("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS owner_user_id BIGINT")
         await c.execute("UPDATE campaigns SET owner_user_id=created_by WHERE owner_user_id IS NULL")
         await c.execute("CREATE INDEX IF NOT EXISTS campaigns_owner_idx ON campaigns(owner_user_id, id DESC)")
+        await c.execute("""
+            CREATE TABLE IF NOT EXISTS scam_admins (
+                user_id BIGINT PRIMARY KEY,
+                added_by BIGINT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            ALTER TABLE scam_reports ADD COLUMN IF NOT EXISTS details TEXT;
+            ALTER TABLE scam_reports DROP CONSTRAINT IF EXISTS scam_reports_evidence_type_check;
+            ALTER TABLE scam_reports ADD CONSTRAINT scam_reports_evidence_type_check
+                CHECK(evidence_type IN ('photo','document','link','text'));
+            CREATE TABLE IF NOT EXISTS scam_chat_alerts (
+                chat_id BIGINT NOT NULL,
+                user_id BIGINT NOT NULL,
+                record_id BIGINT NOT NULL REFERENCES scam_records(id) ON DELETE CASCADE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY(chat_id,user_id,record_id)
+            );
+        """)
+
 
 async def is_admin(user_id: int) -> bool:
     async with pool.acquire() as c:
@@ -180,3 +199,15 @@ async def save_template(owner_user_id: int, title: str, source_chat_id: int, sou
 async def admin_ids() -> list[int]:
     async with pool.acquire() as c:
         return [int(row["user_id"]) for row in await c.fetch("SELECT user_id FROM admins")]
+
+
+async def is_scam_admin(user_id: int) -> bool:
+    if await is_admin(user_id):
+        return True
+    async with pool.acquire() as c:
+        return bool(await c.fetchval('SELECT EXISTS(SELECT 1 FROM scam_admins WHERE user_id=$1)', user_id))
+
+async def scam_admin_ids() -> list[int]:
+    async with pool.acquire() as c:
+        rows = await c.fetch('SELECT user_id FROM admins UNION SELECT user_id FROM scam_admins ORDER BY user_id')
+        return [int(row['user_id']) for row in rows]

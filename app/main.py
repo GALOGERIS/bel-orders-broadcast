@@ -1283,13 +1283,13 @@ async def scamadmin_remove(m: Message):
     await db.log_event(m.from_user.id,"scam_admin_removed","user",str(uid))
     await m.answer("✅ Права администратора SCAM BASE сняты." if result.endswith("1") else "Этот пользователь не был администратором SCAM BASE.")
 
-@dp.message(F.text.regexp(r"(?i)^скам\\s+"))
-@dp.message(F.caption.regexp(r"(?i)^скам\\s+"))
+@dp.message(F.text.regexp(r"(?i)^скам\s+"))
+@dp.message(F.caption.regexp(r"(?i)^скам\s+"))
 async def scam_admin_add_record(m: Message):
     if not await db.is_scam_admin(m.from_user.id):
         return await m.answer("Добавлять записи через «скам @username» могут только администраторы SCAM BASE.")
     raw=(m.caption or m.text or "").strip()
-    match=re.match(r"(?i)^скам\\s+(@?[A-Za-z0-9_]{5,32}|https?://t\\.me/[A-Za-z0-9_]{5,32})(?:\\s+([\\s\\S]*))?$",raw)
+    match=re.match(r"(?i)^скам\s+(@?[A-Za-z0-9_]{5,32}|https?://t\.me/[A-Za-z0-9_]{5,32})(?:\s+([\s\S]*))?$",raw)
     if not match:
         return await m.answer("Формат: скам @username, затем описание/ссылка или приложите фото/документ с пояснением.")
     parsed=parse_scam_target(match.group(1))

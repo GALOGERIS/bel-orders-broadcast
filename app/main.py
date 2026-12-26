@@ -158,21 +158,43 @@ async def setprice(m: Message):
     await db.set_setting('access_price_ton', str(price))
     await m.answer(f'Цена пожизненного доступа: {price:g} TON.')
 
+async def find_user_by_username(username: str):
+    username = (username or '').strip().lstrip('@').lower()
+    if not username:
+        return None
+    async with db.pool.acquire() as conn:
+        return await conn.fetchrow(
+            'SELECT user_id, username, first_name FROM users WHERE lower(username)=$1 ORDER BY created_at DESC LIMIT 1',
+            username
+        )
+
 @dp.message(Command('grant'))
 async def grant(m: Message):
     if not await db.is_admin(m.from_user.id): return
-    try: uid = int(m.text.split()[1])
-    except Exception: await m.answer('Формат: /grant TELEGRAM_ID'); return
-    await db.set_access(uid, True)
-    await m.answer(f'Доступ выдан: {uid}')
+    parts = (m.text or '').split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip().startswith('@'):
+        await m.answer('Формат: /grant @username')
+        return
+    user = await find_user_by_username(parts[1])
+    if not user:
+        await m.answer('Пользователь не найден. Он должен хотя бы один раз запустить бота через /start.')
+        return
+    await db.set_access(user['user_id'], True)
+    await m.answer(f'✅ Пожизненный доступ выдан @{user["username"]}.')
 
 @dp.message(Command('revoke'))
 async def revoke(m: Message):
     if not await db.is_admin(m.from_user.id): return
-    try: uid = int(m.text.split()[1])
-    except Exception: await m.answer('Формат: /revoke TELEGRAM_ID'); return
-    await db.set_access(uid, False)
-    await m.answer(f'Доступ отозван: {uid}')
+    parts = (m.text or '').split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip().startswith('@'):
+        await m.answer('Формат: /revoke @username')
+        return
+    user = await find_user_by_username(parts[1])
+    if not user:
+        await m.answer('Пользователь не найден. Он должен хотя бы один раз запустить бота через /start.')
+        return
+    await db.set_access(user['user_id'], False)
+    await m.answer(f'⛔ Доступ отозван у @{user["username"]}.')
 
 @dp.message(Command('help'))
 async def help_cmd(m: Message):

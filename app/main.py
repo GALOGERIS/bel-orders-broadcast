@@ -49,7 +49,7 @@ bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
 
 from .moderation import register_moderation
-register_moderation(dp, bot, db)
+moderation_member_handler = register_moderation(dp, bot, db)
 
 async def guard(message: Message) -> bool:
     uid = message.from_user.id
@@ -1804,6 +1804,7 @@ async def chat_member_clone_monitor(event: ChatMemberUpdated):
              event.chat.id, user.id, old_status, new_status)
     if joined and was_out and event.chat.type in ("group", "supergroup"):
         await process_chat_join(event.chat.id, user)
+    await moderation_member_handler(event)
 
 
 @dp.message(F.text.in_({

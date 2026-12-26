@@ -65,6 +65,24 @@ async def _log(db, actor, action, chat_id, target, reason="", extra=None):
     await db.log_event(actor, action, "telegram_user", str(target), data)
 
 
+_MODERATION_QUOTES = {
+    "бан": "Безопасность сообщества начинается с соблюдения правил.",
+    "разбан": "Каждый заслуживает возможности вернуться к диалогу.",
+    "кик": "Порядок в сообществе — общая ответственность.",
+    "мут": "Пауза в общении помогает сохранить порядок.",
+    "размут": "Голос снова открыт — продолжайте общение уважительно.",
+    "варн": "Предупреждение — возможность исправить ситуацию.",
+    "снять варн": "Ошибки можно исправить, а правила важно помнить.",
+    "глобан": "Правила едины во всех подключённых сообществах.",
+    "снять глобан": "Решение пересмотрено — доступ восстановлен.",
+}
+
+
+def _quote(action: str) -> str:
+    phrase = _MODERATION_QUOTES.get(action)
+    return f"\\n\\n<blockquote>“{phrase}”</blockquote>" if phrase else ""
+
+
 def register_moderation(dp, bot, db):
     async def membership(event: ChatMemberUpdated):
         chat = event.chat
@@ -304,20 +322,20 @@ def register_moderation(dp, bot, db):
         if global_cmd:
             if not target_id:
                 return await m.reply("Не удалось определить Telegram ID. Укажите известный боту @username/ID или ответьте на сообщение пользователя.")
-            reason = " ".join(remaining).strip() or "Глобальная блокировка по решению администратора"
+            reason = " ".join(remaining).strip() or None
             if command == "глобан":
                 async with db.pool.acquire() as conn:
                     existed = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM scam_records WHERE target_id=$1 AND category='Глобальный бан — решение администратора')", target_id)
                     await conn.execute("""INSERT INTO global_bans(user_id,username,reason,banned_by,revoked_at)
                         VALUES($1,$2,$3,$4,NULL) ON CONFLICT(user_id) DO UPDATE SET username=EXCLUDED.username,
                         reason=EXCLUDED.reason,banned_by=EXCLUDED.banned_by,created_at=now(),revoked_at=NULL""",
-                        target_id, username, reason, m.from_user.id)
+                        target_id, username, reason or "Глобальная блокировка по решению администратора", m.from_user.id)
                     await conn.execute("DELETE FROM global_ban_results WHERE user_id=$1", target_id)
                     if not existed:
                         report_id = await conn.fetchval("""INSERT INTO scam_reports
                             (reporter_id,target_username,target_id,evidence,evidence_type,category,status,reviewed_by,reviewed_at)
                             VALUES($1,$2,$3,$4,'text','Глобальный бан — решение администратора','approved',$1,now()) RETURNING id""",
-                            m.from_user.id, username, target_id, "Глобальная блокировка. Причина: " + reason)
+                            m.from_user.id, username, target_id, "Глобальная блокировка." + ((" Причина: " + reason) if reason else ""))
                         await conn.execute("""INSERT INTO scam_records(target_username,target_id,category,source_report_id)
                             VALUES($1,$2,'Глобальный бан — решение администратора',$3) ON CONFLICT(source_report_id) DO NOTHING""",
                             username, target_id, report_id)
@@ -336,10 +354,13 @@ def register_moderation(dp, bot, db):
                             VALUES($1,$2,$3,$4) ON CONFLICT(user_id,chat_id) DO UPDATE SET
                             status=EXCLUDED.status,error=EXCLUDED.error,updated_at=now()""",
                             target_id, chat["chat_id"], status, error)
-                await _log(db, m.from_user.id, "global_ban", 0, target_id, reason,
+                await _log(db, m.from_user.id, "global_ban", 0, target_id, reason or "",
                            {"username": username, "success": success, "failed": len(failures)})
                 out = f"🔨 <b>Глобальная блокировка</b>\nID: <code>{target_id}</code>" + (f" (@{html.escape(username)})" if username else "")
-                out += f"\nЗаблокирован в чатах: <b>{success}</b>\nОшибок: <b>{len(failures)}</b>\nЗапись добавлена в SCAM BASE.\nПричина: {html.escape(reason)}"
+                out += f"\nЗаблокирован в чатах: <b>{success}</b>\nОшибок: <b>{len(failures)}</b>\nЗапись добавлена в SCAM BASE."
+                if reason:
+                    out += f"\nПричина: {html.escape(reason)}"
+                out += _quote("глобан")
                 if failures:
                     out += "\n\nНе удалось:\n" + "\n".join("• " + html.escape(t) + ": " + html.escape(e[:120]) for t, e in failures[:5])
                 return await m.reply(out)
@@ -357,7 +378,7 @@ def register_moderation(dp, bot, db):
                     failures.append(str(exc)[:150])
             await _log(db, m.from_user.id, "global_unban", 0, target_id, "Снятие глобальной блокировки",
                        {"success": success, "failed": len(failures)})
-            return await m.reply(f"<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Активная запись удалена из SCAM BASE; история решения сохранена.")
+            return await m.reply(f"<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Активная запись удалена из SCAM BASE; история решения сохранена." + _quote("снять глобан"))
 
         if not target_id:
             return await m.reply("Укажите @username или Telegram ID либо ответьте командой на сообщение пользователя.")
@@ -365,7 +386,7 @@ def register_moderation(dp, bot, db):
             return await m.reply("Нельзя применить действие к самому себе.")
         if await _is_chat_admin(bot, m.chat.id, target_id):
             return await m.reply("Нельзя модерировать администратора группы.")
-        reason = " ".join(remaining).strip() or "Нарушение правил группы"
+        reason = " ".join(remaining).strip() or None
         try:
             if command == "бан":
                 await bot.ban_chat_member(m.chat.id, target_id); result = "🔨 Пользователь заблокирован."
@@ -379,7 +400,7 @@ def register_moderation(dp, bot, db):
                 seconds = _duration(remaining[0] if remaining else "")
                 if seconds is None:
                     return await m.reply("Формат: Мут @username 10м причина (также 1ч или 1д).")
-                reason = " ".join(remaining[1:]).strip() or "Нарушение правил группы"
+                reason = " ".join(remaining[1:]).strip() or None
                 until = datetime.now(timezone.utc) + timedelta(seconds=seconds)
                 await bot.restrict_chat_member(m.chat.id, target_id,
                     permissions=ChatPermissions(can_send_messages=False), until_date=until)
@@ -394,7 +415,7 @@ def register_moderation(dp, bot, db):
             elif command == "варн":
                 async with db.pool.acquire() as conn:
                     await conn.execute("INSERT INTO moderation_warnings(chat_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",
-                                       m.chat.id, target_id, m.from_user.id, reason)
+                                       m.chat.id, target_id, m.from_user.id, reason or "")
                     count = await conn.fetchval("SELECT count(*) FROM moderation_warnings WHERE chat_id=$1 AND user_id=$2 AND active=TRUE",
                                                 m.chat.id, target_id)
                     limit = await conn.fetchval("SELECT warn_limit FROM group_moderation_settings WHERE chat_id=$1", m.chat.id) or 3
@@ -413,10 +434,10 @@ def register_moderation(dp, bot, db):
                 result = "<tg-emoji emoji-id=\"6208304075939782420\">⭐</tg-emoji> Предупреждение снято." if row else "Активных предупреждений нет."
             else:
                 return
-            await _log(db, m.from_user.id, command, m.chat.id, target_id, reason, {"username": username})
-            await m.reply(f"{result}\nID: <code>{target_id}</code>" +
-                          (f" (@{html.escape(username)})" if username else "") +
-                          f"\nПричина: {html.escape(reason)}")
+            await _log(db, m.from_user.id, command, m.chat.id, target_id, reason or "", {"username": username})
+            reason_line = f"\nПричина: {html.escape(reason)}" if reason else ""
+            await m.reply(f"{result}{_quote(command)}\nID: <code>{target_id}</code>" +
+                          (f" (@{html.escape(username)})" if username else "") + reason_line)
         except Exception:
             log.exception("Moderation command failed command=%s chat=%s target=%s", command, m.chat.id, target_id)
             await m.reply("❌ Не удалось выполнить действие. Проверьте права бота: блокировка и ограничение участников.")

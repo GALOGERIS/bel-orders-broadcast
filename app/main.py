@@ -533,14 +533,21 @@ async def campaigns(c: CallbackQuery):
             f'• Успешно отправлено: {r["sent_count"]}\n'
             f'• Ошибок отправки: {r["failed_count"]}'
         )
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить', callback_data=f'toggle:{r["id"]}'),
-             InlineKeyboardButton(text='🗑 Завершить', callback_data=f'stop:{r["id"]}')],
-            [InlineKeyboardButton(text='✏️ Изменить частоту и срок', callback_data=f'edit:{r["id"]}'),
-             InlineKeyboardButton(text='🧩 Сохранить шаблон', callback_data=f'templatesave:{r["id"]}')]
-        ]) if r['status'] in ('active', 'paused') else InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text='🧩 Сохранить шаблон', callback_data=f'templatesave:{r["id"]}')]
-        ])
+        control_rows = []
+        if r['status'] in ('active', 'paused'):
+            control_rows.append([
+                InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить', callback_data=f'toggle:{r["id"]}'),
+                InlineKeyboardButton(text='🗑 Завершить', callback_data=f'stop:{r["id"]}')
+            ])
+            control_rows.append([
+                InlineKeyboardButton(text='✏️ Изменить частоту и срок', callback_data=f'edit:{r["id"]}'),
+                InlineKeyboardButton(text='🧩 Сохранить шаблон', callback_data=f'templatesave:{r["id"]}')
+            ])
+        else:
+            control_rows.append([InlineKeyboardButton(text='🧩 Сохранить шаблон', callback_data=f'templatesave:{r["id"]}')])
+        if r['failed_count'] > 0:
+            control_rows.append([InlineKeyboardButton(text=f'🔁 Повторить ошибки ({r["failed_count"]})', callback_data=f'retry:{r["id"]}')])
+        kb = InlineKeyboardMarkup(inline_keyboard=control_rows) if control_rows else None
         await c.message.answer(text, reply_markup=kb)
     await c.answer()
 
@@ -743,6 +750,52 @@ async def audit(c: CallbackQuery):
             lines.append(f'\n• <b>{html.escape(row["action"])}</b> — {html.escape(row["entity_type"] or "")} {html.escape(row["entity_id"] or "")}\n  Кто: <code>{row["actor_user_id"] or "system"}</code> · {when}\n  {detail}')
         await c.message.answer('\n'.join(lines))
     await c.answer()
+
+
+@dp.callback_query(F.data.startswith('retry:'))
+async def retry_failed(c: CallbackQuery):
+    try:
+        cid = int(c.data.split(':', 1)[1])
+    except ValueError:
+        return await c.answer('Некорректный ID', show_alert=True)
+    async with db.pool.acquire() as conn:
+        campaign = await conn.fetchrow(
+            "SELECT id,title,source_chat_id,source_message_id FROM campaigns WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",
+            cid, await db.is_admin(c.from_user.id), c.from_user.id
+        )
+        if not campaign:
+            return await c.answer('Рассылка не найдена или нет доступа', show_alert=True)
+        failed = await conn.fetch("""
+            SELECT d.chat_id,d.scheduled_at FROM deliveries d
+            JOIN channels ch ON ch.chat_id=d.chat_id AND ch.active=TRUE
+            WHERE d.campaign_id=$1 AND d.status='failed'
+            ORDER BY d.scheduled_at DESC LIMIT 100
+        """, cid)
+    if not failed:
+        return await c.answer('Нет ошибок для повтора или каналы отключены', show_alert=True)
+    sent = 0
+    errors = 0
+    for row in failed:
+        try:
+            await bot.copy_message(chat_id=row['chat_id'], from_chat_id=campaign['source_chat_id'],
+                                   message_id=campaign['source_message_id'])
+            async with db.pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE deliveries SET status='sent',error=NULL,sent_at=now() WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3 AND status='failed'",
+                    cid, row['chat_id'], row['scheduled_at']
+                )
+            sent += 1
+        except Exception as exc:
+            errors += 1
+            async with db.pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE deliveries SET error=$4 WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3",
+                    cid, row['chat_id'], row['scheduled_at'], str(exc)[:500]
+                )
+        await asyncio.sleep(SEND_DELAY)
+    await db.log_event(c.from_user.id, 'failed_deliveries_retried', 'campaign', str(cid), {'sent': sent, 'failed': errors})
+    await c.message.answer(f'<b>Повтор публикаций #{cid}</b>\nУспешно: {sent}\nОшибок осталось: {errors}')
+    await c.answer('Повтор завершён')
 
 @dp.callback_query(F.data == 'access_list')
 async def access_list(c: CallbackQuery):

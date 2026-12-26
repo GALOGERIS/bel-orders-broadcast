@@ -402,8 +402,17 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
     if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_markup=await main_kb(c.from_user.id)); return await c.answer()
     data=await state.get_data()
     async with db.pool.acquire() as conn:
-        if val=='all': ids=[r['chat_id'] for r in await conn.fetch('SELECT chat_id FROM channels WHERE active=TRUE')]
-        else: ids=[int(val)]
+        if val=='all':
+            ids=[r['chat_id'] for r in await conn.fetch('SELECT chat_id FROM channels WHERE active=TRUE')]
+        else:
+            try:
+                requested_id = int(val)
+            except ValueError:
+                return await c.answer('Некорректный канал', show_alert=True)
+            valid_id = await conn.fetchval('SELECT chat_id FROM channels WHERE active=TRUE AND chat_id=$1', requested_id)
+            if not valid_id:
+                return await c.answer('Этот канал недоступен или отключён', show_alert=True)
+            ids=[valid_id]
         if not ids: await c.answer('Нет активных каналов', show_alert=True); return
         now=datetime.now(timezone.utc); ends=now+timedelta(days=data['days']); interval=max(60,3600//data['repeats'])
         cid=await conn.fetchval('''INSERT INTO campaigns(title,source_chat_id,source_message_id,created_by,owner_user_id,status,repeats_per_hour,duration_days,interval_seconds,next_run_at,ends_at)

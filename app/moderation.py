@@ -226,8 +226,8 @@ def register_moderation(dp, bot, db):
                     lines.append(f"• <b>{db.ADMIN_RANK_LABELS[row['rank']]}</b> — {html.escape(name)} (<code>{row['user_id']}</code>)")
                 return await m.reply("\\n".join(lines) if len(lines) > 1 else "Список администраторов пуст.")
             if args[0].lower() == "добавить":
-                if len(args) < 3:
-                    return await m.reply("Формат: Админ добавить @username ранг\\nРанги: заместитель, старший, администратор, модератор.")
+                if len(args) < 3 and not m.reply_to_message:
+                    return await m.reply("Формат: Админ добавить @username ранг (или ответом на сообщение: Админ добавить ранг).\\nРанги: заместитель, старший, администратор, модератор.")
                 if not actor_rank:
                     return await m.reply("⛔ Управлять администраторами может только владелец, заместитель или старший администратор.")
                 aliases = {"владелец":"owner","заместитель":"deputy","зам":"deputy","старший":"senior","старший_администратор":"senior","администратор":"admin","админ":"admin","модератор":"moderator","модер":"moderator"}

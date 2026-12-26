@@ -75,10 +75,25 @@ def ton_destination_matches(value: str) -> bool:
         expected.add(normalize_ton_address(TON_WALLET_RAW))
     return bool(normalize_ton_address(value)) and normalize_ton_address(value) in expected
 
+def extract_ton_comment(msg: dict) -> str:
+    direct = msg.get('message')
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    decoded = msg.get('decoded_body')
+    if isinstance(decoded, str):
+        return decoded.strip()
+    if isinstance(decoded, dict):
+        for key in ('text', 'comment', 'value'):
+            value = decoded.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ''
+
+
 async def ton_transactions():
     def request():
         query = urllib.parse.urlencode({'address': TON_WALLET, 'limit': 100})
-        headers = {'Accept': 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'BelOrdersBroadcast/1.0'}
+        headers = {'Accept': 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'UTRONIXPULSE/1.0'}
         if TONCENTER_API_KEY:
             headers['X-API-Key'] = TONCENTER_API_KEY
         req = urllib.request.Request(f'{TONCENTER_URL}/getTransactions?{query}', headers=headers)
@@ -99,7 +114,7 @@ async def payment_watcher():
                 for invoice in invoices:
                     for tx in txs:
                         msg = tx.get('in_msg') or {}
-                        comment = str(msg.get('message') or msg.get('decoded_body') or '').strip()
+                        comment = extract_ton_comment(msg)
                         if comment != invoice['invoice_code']: continue
                         destination = msg.get('destination') or ''
                         value = int(msg.get('value') or 0)

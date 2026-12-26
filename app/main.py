@@ -94,18 +94,22 @@ async def payment_watcher():
         except Exception: log.exception('TON watcher error')
         await asyncio.sleep(20)
 
-async def main_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text='➕ Подключить канал', callback_data='addch'), InlineKeyboardButton(text='📡 Мои каналы', callback_data='channels')],
-        [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Авторассылки', callback_data='campaigns')],
-        [InlineKeyboardButton(text='📊 Статистика', callback_data='stats'), InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')]
-    ])
+async def main_kb(user_id: int | None = None):
+    rows = [
+        [InlineKeyboardButton(text='📡 Доступные каналы и статусы', callback_data='channels')],
+        [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Мои рассылки', callback_data='campaigns')],
+        [InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')]
+    ]
+    if user_id is not None and await db.is_admin(user_id):
+        rows.insert(0, [InlineKeyboardButton(text='➕ Подключить канал', callback_data='addch')])
+        rows.append([InlineKeyboardButton(text='📊 Общая статистика', callback_data='stats')])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 @dp.message(CommandStart())
 async def start(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear()
-    await m.answer('<b>Bel Orders Broadcast</b>\n\nУправление публикациями во всех подключённых Telegram-каналах.\n\nЧтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await main_kb())
+    await m.answer('<b>Bel Orders Broadcast</b>\n\nУправление публикациями во всех подключённых Telegram-каналах.\n\nЧтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await main_kb(m.from_user.id))
 
 @dp.callback_query(F.data == 'pay_access')
 async def pay_access(c: CallbackQuery):

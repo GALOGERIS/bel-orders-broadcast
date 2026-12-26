@@ -1025,7 +1025,7 @@ async def scam_lookup(m: Message, raw: str):
         for index, row in enumerate(rows, start=1):
             evidence = row["evidence"]
             evidence_type = row["evidence_type"]
-            proof_caption = f"📎 Доказательство к проверенной записи {index}/{len(rows)}"
+            proof_caption = f'<tg-emoji emoji-id="6208562645855903731">🇸🇻</tg-emoji> Доказательство к проверенной записи {index}/{len(rows)}'
             try:
                 if evidence_type == "photo":
                     await m.answer_photo(evidence, caption=proof_caption)

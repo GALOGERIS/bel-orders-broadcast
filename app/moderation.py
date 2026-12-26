@@ -261,11 +261,15 @@ def register_moderation(dp, bot, db):
             first_seen = seen["first_seen_at"].astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК") if seen and seen["first_seen_at"] else "Нет данных"
             last_seen = seen["last_seen_at"].astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК") if seen and seen["last_seen_at"] else "Нет данных"
             card = (
-                f"<b>👤 КАРТОЧКА ПОЛЬЗОВАТЕЛЯ</b>\n<b>{html.escape(display)}</b>\n"
-                f"🆔 ID: <code>{target_id}</code>\n🏷 Статус: <b>{html.escape(member_status)}</b>\n"
-                f"📅 Первый вход: <b>{first_seen}</b>\n🕒 Последняя активность: <b>{last_seen}</b>\n\n"
-                f"<b>🛡 БЕЗОПАСНОСТЬ</b>\n⚠️ Активных предупреждений: <b>{warnings or 0}</b>\n"
-                f"{'🔴 Глобальная блокировка активна' if global_banned else '🟢 Глобальной блокировки нет'}"
+                '<tg-emoji emoji-id="6208548004312391573">👤</tg-emoji> <b>КАРТОЧКА ПОЛЬЗОВАТЕЛЯ</b>\\n'
+                f'<b>{html.escape(display)}</b>\\n'
+                f'<tg-emoji emoji-id="6210520695676346836">🆔</tg-emoji> <b>ID:</b> <code>{target_id}</code>\\n'
+                f'<tg-emoji emoji-id="6208265077636734644">🏷</tg-emoji> <b>Статус:</b> <b>{html.escape(member_status)}</b>\\n'
+                f'<tg-emoji emoji-id="5296482716567495148">⌛</tg-emoji> <b>Первый вход:</b> <b>{first_seen}</b>\\n'
+                f'<tg-emoji emoji-id="6208759007465709014">🕒</tg-emoji> <b>Последняя активность:</b> <b>{last_seen}</b>\\n\\n'
+                '<tg-emoji emoji-id="6208481732967014311">💎</tg-emoji> <b>БЕЗОПАСНОСТЬ</b>\\n'
+                f'<tg-emoji emoji-id="5258382581375723416">⚠️</tg-emoji> <b>Активных предупреждений:</b> <b>{warnings or 0}</b>\\n'
+                f'{"<tg-emoji emoji-id=\\"6208229704286084834\\">🌐</tg-emoji> Глобальная блокировка активна" if global_banned else "<tg-emoji emoji-id=\\"6208304075939782420\\">⭐</tg-emoji> Глобальной блокировки нет"}'
             )
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🔵 Открыть Telegram-профиль", url=f"https://t.me/{username}")]

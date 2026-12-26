@@ -250,8 +250,8 @@ def register_moderation(dp, bot, db):
                 await db.log_event(m.from_user.id,"admin_role_assigned","admin",str(target_id),{"rank":rank})
                 return await m.reply(f"✅ Пользователь <code>{target_id}</code> добавлен: <b>{db.ADMIN_RANK_LABELS[rank]}</b>. Доступ сразу открыт к модерации групп и SCAM BASE.")
             if args[0].lower() == "снять":
-                if len(args) < 2:
-                    return await m.reply("Формат: Админ снять @username")
+                if len(args) < 2 and not m.reply_to_message:
+                    return await m.reply("Формат: Админ снять @username (или ответом на сообщение: Админ снять)")
                 if not actor_rank:
                     return await m.reply("⛔ Нет доступа.")
                 target_id, username, _ = await _resolve_target(m, args[1:], db)

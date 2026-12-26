@@ -1,0 +1,367 @@
+import asyncio, logging, os, html, secrets, urllib.request, urllib.parse, json
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from dotenv import load_dotenv
+from aiogram import Bot, Dispatcher, F
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.filters import Command, CommandStart
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.fsm.state import StatesGroup, State
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
+from . import db
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+log = logging.getLogger('bel-broadcast')
+TOKEN = os.environ['BOT_TOKEN']
+TZ = ZoneInfo(os.getenv('TIMEZONE', 'Europe/Berlin'))
+SEND_DELAY = float(os.getenv('SEND_DELAY_SECONDS', '1.2'))
+MAX_REPEATS = int(os.getenv('MAX_REPEATS_PER_HOUR', '12'))
+MAX_DAYS = int(os.getenv('MAX_CAMPAIGN_DAYS', '365'))
+TON_WALLET = os.getenv('TON_WALLET', 'UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG')
+TONCENTER_API_KEY = os.getenv('TONCENTER_API_KEY', '')
+TONCENTER_URL = os.getenv('TONCENTER_URL', 'https://toncenter.com/api/v2')
+
+class Flow(StatesGroup):
+    add_channel = State()
+    campaign_content = State()
+    campaign_title = State()
+    campaign_repeats = State()
+    campaign_days = State()
+    campaign_targets = State()
+
+bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher(storage=MemoryStorage())
+
+async def guard(message: Message) -> bool:
+    uid = message.from_user.id
+    if await db.is_admin(uid): return True
+    if await db.claim_first_admin(uid):
+        await message.answer('Вы назначены владельцем бота. Доступ администратора закреплён за вашим Telegram ID.')
+        return True
+    if await db.has_access(uid): return True
+    await db.register_user(uid, message.from_user.username, message.from_user.first_name)
+    await show_paywall(message)
+    return False
+
+async def show_paywall(message: Message):
+    price = await db.setting('access_price_ton', '0')
+    if float(price or 0) <= 0:
+        await message.answer('Доступ пока не настроен. Администратор должен установить цену через /setprice.')
+        return
+    await message.answer(f'<b>Доступ к Bel Orders Broadcast</b>\\nЦена: <b>{price} TON</b> — один раз, навсегда.', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text='💎 Оплатить TON', callback_data='pay_access')],
+        [InlineKeyboardButton(text='🔄 Проверить оплату', callback_data='check_payment')]
+    ]))
+
+def ton_nano(value: str) -> int:
+    return int(round(float(value) * 1_000_000_000))
+
+async def ton_transactions():
+    def request():
+        query = urllib.parse.urlencode({'address': TON_WALLET, 'limit': 100})
+        headers = {'X-API-Key': TONCENTER_API_KEY} if TONCENTER_API_KEY else {}
+        req = urllib.request.Request(f'{TONCENTER_URL}/getTransactions?{query}', headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as response:
+            return json.loads(response.read().decode())
+    data = await asyncio.to_thread(request)
+    return data.get('result', []) if data.get('ok') else []
+
+async def payment_watcher():
+    while True:
+        try:
+            invoices = await db.pending_invoices()
+            if invoices:
+                txs = await ton_transactions()
+                for invoice in invoices:
+                    for tx in txs:
+                        msg = tx.get('in_msg') or {}
+                        comment = str(msg.get('message') or msg.get('decoded_body') or '').strip()
+                        if comment != invoice['invoice_code']: continue
+                        destination = msg.get('destination') or ''
+                        value = int(msg.get('value') or 0)
+                        txid = tx.get('transaction_id') or {}
+                        tx_hash = str(txid.get('hash') or tx.get('hash') or '')
+                        tx_lt = str(txid.get('lt') or tx.get('lt') or '')
+                        if destination == TON_WALLET and value == invoice['amount_nano'] and tx_hash:
+                            if await db.mark_invoice_paid(invoice['id'], tx_hash, tx_lt):
+                                try: await bot.send_message(invoice['user_id'], '✅ Оплата подтверждена в TON. Пожизненный доступ активирован. Отправьте /start.')
+                                except Exception: log.exception('paid notification failed')
+                        break
+        except Exception: log.exception('TON watcher error')
+        await asyncio.sleep(20)
+
+async def main_kb():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text='➕ Подключить канал', callback_data='addch'), InlineKeyboardButton(text='📡 Мои каналы', callback_data='channels')],
+        [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Авторассылки', callback_data='campaigns')],
+        [InlineKeyboardButton(text='📊 Статистика', callback_data='stats'), InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')]
+    ])
+
+@dp.message(CommandStart())
+async def start(m: Message, state: FSMContext):
+    if not await guard(m): return
+    await state.clear()
+    await m.answer('<b>Bel Orders Broadcast</b>\n\nУправление публикациями во всех подключённых Telegram-каналах.\n\nЧтобы подключить канал, добавьте бота в администраторы с правом публикации.', reply_markup=await main_kb())
+
+@dp.callback_query(F.data == 'pay_access')
+async def pay_access(c: CallbackQuery):
+    price = await db.setting('access_price_ton', '0')
+    if float(price or 0) <= 0: await c.answer('Цена доступа ещё не установлена', show_alert=True); return
+    code = 'BOB-' + str(c.from_user.id) + '-' + secrets.token_hex(6).upper()
+    amount = ton_nano(price)
+    await db.create_invoice(c.from_user.id, amount, code)
+    url = 'https://app.tonkeeper.com/transfer/' + TON_WALLET + '?' + urllib.parse.urlencode({'amount': str(amount), 'text': code})
+    await c.message.answer(f'<b>Счёт создан</b>\\nСумма: {price} TON\\nКомментарий обязателен: <code>{code}</code>', reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть Tonkeeper', url=url)], [InlineKeyboardButton(text='Проверить оплату', callback_data='check_payment')]]))
+    await c.answer()
+
+@dp.callback_query(F.data == 'check_payment')
+async def check_payment(c: CallbackQuery):
+    if await db.has_access(c.from_user.id): await c.answer('Доступ уже активирован'); return
+    await c.answer('Ожидаю подтверждение транзакции в блокчейне TON.', show_alert=True)
+
+@dp.message(Command('setprice'))
+async def setprice(m: Message):
+    if not await db.is_admin(m.from_user.id): return
+    try: price = float(m.text.split(maxsplit=1)[1].replace(',', '.'))
+    except Exception: await m.answer('Формат: /setprice 1.5'); return
+    if not 0 < price <= 100000: await m.answer('Цена должна быть больше 0 TON.'); return
+    await db.set_setting('access_price_ton', str(price))
+    await m.answer(f'Цена пожизненного доступа: {price:g} TON.')
+
+@dp.message(Command('grant'))
+async def grant(m: Message):
+    if not await db.is_admin(m.from_user.id): return
+    try: uid = int(m.text.split()[1])
+    except Exception: await m.answer('Формат: /grant TELEGRAM_ID'); return
+    await db.set_access(uid, True)
+    await m.answer(f'Доступ выдан: {uid}')
+
+@dp.message(Command('revoke'))
+async def revoke(m: Message):
+    if not await db.is_admin(m.from_user.id): return
+    try: uid = int(m.text.split()[1])
+    except Exception: await m.answer('Формат: /revoke TELEGRAM_ID'); return
+    await db.set_access(uid, False)
+    await m.answer(f'Доступ отозван: {uid}')
+
+@dp.message(Command('help'))
+async def help_cmd(m: Message):
+    if not await guard(m): return
+    await m.answer('<b>Команды</b>\n/start — меню\n/cancel — отменить действие\n\nКанал должен добавить этого бота в администраторы с правом публикации. Рассылки отправляются только в подключённые каналы, с разрешения их владельцев.')
+
+@dp.message(Command('cancel'))
+async def cancel(m: Message, state: FSMContext):
+    if not await guard(m): return
+    await state.clear(); await m.answer('Действие отменено.', reply_markup=await main_kb())
+
+@dp.callback_query(F.data == 'help')
+async def cb_help(c: CallbackQuery):
+    if not await db.has_access(c.from_user.id): return await c.answer('Сначала оплатите доступ через /start', show_alert=True)
+    await c.message.answer('Добавьте бота администратором в нужный канал. Затем подключите канал через меню. Для рассылки отправьте боту сообщение, которое нужно опубликовать.')
+    await c.answer()
+
+@dp.callback_query(F.data == 'addch')
+async def addch(c: CallbackQuery, state: FSMContext):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    await state.set_state(Flow.add_channel)
+    await c.message.answer('Отправьте @username или числовой ID канала. Сначала добавьте меня в канал администратором с правом публикации.')
+    await c.answer()
+
+@dp.message(Flow.add_channel)
+async def addch_input(m: Message, state: FSMContext):
+    if not await guard(m): return
+    target = (m.text or '').strip()
+    if not target: return await m.answer('Нужен @username или числовой ID.')
+    try:
+        chat = await bot.get_chat(int(target) if target.lstrip('-').isdigit() else target)
+        me = await bot.get_me()
+        member = await bot.get_chat_member(chat.id, me.id)
+        if member.status not in ('administrator', 'creator'):
+            return await m.answer('Я не являюсь администратором этого канала. Добавьте меня с правом публикации и повторите.')
+        if chat.type == 'channel' and member.status == 'administrator' and not getattr(member, 'can_post_messages', False):
+            return await m.answer('У меня нет права «Публикация сообщений». Выдайте это право и повторите.')
+        async with db.pool.acquire() as conn:
+            await conn.execute('INSERT INTO channels(chat_id,title,username,added_by,active) VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(chat_id) DO UPDATE SET title=EXCLUDED.title, username=EXCLUDED.username, active=TRUE', chat.id, chat.title or str(chat.id), chat.username, m.from_user.id)
+        await state.clear(); await m.answer(f'Канал <b>{html.escape(chat.title or str(chat.id))}</b> подключён.', reply_markup=await main_kb())
+    except Exception as e:
+        log.exception('channel add failed')
+        await m.answer(f'Не удалось подключить канал: {str(e)[:250]}')
+
+@dp.callback_query(F.data == 'channels')
+async def channels(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    async with db.pool.acquire() as conn: rows = await conn.fetch('SELECT chat_id,title,username FROM channels WHERE active=TRUE ORDER BY title')
+    if not rows: text='Пока нет подключённых каналов.'
+    else: text='<b>Подключённые каналы</b>\n'+'\n'.join(f'• {r["title"]} ({"@"+r["username"] if r["username"] else r["chat_id"]})' for r in rows)
+    await c.message.answer(text); await c.answer()
+
+@dp.callback_query(F.data == 'newcamp')
+async def newcamp(c: CallbackQuery, state: FSMContext):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
+    if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return
+    await state.set_state(Flow.campaign_content)
+    await c.message.answer('Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
+    await c.answer()
+
+@dp.message(Flow.campaign_content)
+async def campaign_content(m: Message, state: FSMContext):
+    if not await guard(m): return
+    if m.content_type in ('new_chat_members','left_chat_member','pinned_message'):
+        return await m.answer('Такой тип сообщения нельзя использовать. Отправьте текст, фото, видео, GIF или файл.')
+    await state.update_data(source_chat_id=m.chat.id, source_message_id=m.message_id)
+    await state.set_state(Flow.campaign_title)
+    await m.answer('Введите название кампании (например, «Акция декабря»).')
+
+@dp.message(Flow.campaign_title)
+async def campaign_title(m: Message, state: FSMContext):
+    if not await guard(m): return
+    title=(m.text or '').strip()[:100]
+    if not title: return await m.answer('Введите название текстом.')
+    await state.update_data(title=title); await state.set_state(Flow.campaign_repeats)
+    await m.answer(f'Сколько повторений в час? Введите число от 1 до {MAX_REPEATS}. Например: 4.')
+
+@dp.message(Flow.campaign_repeats)
+async def campaign_repeats(m: Message, state: FSMContext):
+    if not await guard(m): return
+    try: n=int(m.text)
+    except: return await m.answer('Введите целое число.')
+    if not 1 <= n <= MAX_REPEATS: return await m.answer(f'Допустимо от 1 до {MAX_REPEATS}.')
+    await state.update_data(repeats=n); await state.set_state(Flow.campaign_days)
+    await m.answer(f'Сколько дней должна работать авторассылка? От 1 до {MAX_DAYS}.')
+
+@dp.message(Flow.campaign_days)
+async def campaign_days(m: Message, state: FSMContext):
+    if not await guard(m): return
+    try: days=int(m.text)
+    except: return await m.answer('Введите целое число.')
+    if not 1 <= days <= MAX_DAYS: return await m.answer(f'Допустимо от 1 до {MAX_DAYS} дней.')
+    data=await state.get_data(); data['days']=days
+    async with db.pool.acquire() as conn: channels=await conn.fetch('SELECT chat_id,title FROM channels WHERE active=TRUE ORDER BY title')
+    await state.update_data(days=days)
+    buttons=[[InlineKeyboardButton(text='📣 Все каналы', callback_data='target:all')]]
+    buttons += [[InlineKeyboardButton(text=('☑️ ' if i==0 else '')+r['title'][:45], callback_data=f'target:{r["chat_id"]}')] for i,r in enumerate(channels)]
+    buttons += [[InlineKeyboardButton(text='Отмена', callback_data='target:cancel')]]
+    await state.set_state(Flow.campaign_targets)
+    await m.answer('Куда отправлять? Выберите все каналы или конкретный канал:', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+@dp.callback_query(Flow.campaign_targets, F.data.startswith('target:'))
+async def campaign_target(c: CallbackQuery, state: FSMContext):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    val=c.data.split(':',1)[1]
+    if val=='cancel': await state.clear(); await c.message.answer('Создание отменено.', reply_markup=await main_kb()); return await c.answer()
+    data=await state.get_data()
+    async with db.pool.acquire() as conn:
+        if val=='all': ids=[r['chat_id'] for r in await conn.fetch('SELECT chat_id FROM channels WHERE active=TRUE')]
+        else: ids=[int(val)]
+        if not ids: await c.answer('Нет активных каналов', show_alert=True); return
+        now=datetime.now(timezone.utc); ends=now+timedelta(days=data['days']); interval=max(60,3600//data['repeats'])
+        cid=await conn.fetchval('''INSERT INTO campaigns(title,source_chat_id,source_message_id,created_by,owner_user_id,status,repeats_per_hour,duration_days,interval_seconds,next_run_at,ends_at)
+          VALUES($1,$2,$3,$4,$4,'active',$5,$6,$7,$8,$9) RETURNING id''',data['title'],data['source_chat_id'],data['source_message_id'],c.from_user.id,data['repeats'],data['days'],interval,now,ends)
+        await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
+    await state.clear()
+    await c.message.answer(f'✅ Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb())
+    await c.answer('Кампания создана')
+
+@dp.callback_query(F.data == 'campaigns')
+async def campaigns(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    async with db.pool.acquire() as conn: rows=await conn.fetch('SELECT id,title,status,repeats_per_hour,duration_days,next_run_at FROM campaigns WHERE ($1::boolean OR owner_user_id=$2) ORDER BY id DESC LIMIT 20', await db.is_admin(c.from_user.id), c.from_user.id)
+    if not rows: await c.message.answer('Кампаний пока нет.')
+    for r in rows:
+        kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⏸ Пауза' if r['status']=='active' else '▶️ Возобновить',callback_data=f'toggle:{r["id"]}'),InlineKeyboardButton(text='🗑 Завершить',callback_data=f'stop:{r["id"]}')]])
+        await c.message.answer(f'<b>#{r["id"]} {r["title"]}</b>\nСтатус: {r["status"]}\n{r["repeats_per_hour"]} раз/час · {r["duration_days"]} дн.',reply_markup=kb)
+    await c.answer()
+
+@dp.callback_query(F.data.startswith('toggle:'))
+async def toggle(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    cid=int(c.data.split(':')[1])
+    async with db.pool.acquire() as conn:
+        status=await conn.fetchval('SELECT status FROM campaigns WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)',cid,await db.is_admin(c.from_user.id),c.from_user.id)
+        if status=='active': await conn.execute("UPDATE campaigns SET status='paused' WHERE id=$1",cid)
+        elif status=='paused': await conn.execute("UPDATE campaigns SET status='active',next_run_at=now() WHERE id=$1",cid)
+        else: return await c.answer('Кампания уже завершена',show_alert=True)
+    await c.answer('Статус изменён'); await c.message.edit_reply_markup(reply_markup=None)
+
+@dp.callback_query(F.data.startswith('stop:'))
+async def stop(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    cid=int(c.data.split(':')[1])
+    async with db.pool.acquire() as conn: await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
+    await c.answer('Кампания завершена'); await c.message.edit_reply_markup(reply_markup=None)
+
+@dp.callback_query(F.data == 'stats')
+async def stats(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id): return await c.answer('Нет доступа', show_alert=True)
+    async with db.pool.acquire() as conn:
+        ch=await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
+        camps=await conn.fetchval("SELECT count(*) FROM campaigns WHERE status='active'")
+        sent=await conn.fetchval("SELECT count(*) FROM deliveries WHERE status='sent'")
+        failed=await conn.fetchval("SELECT count(*) FROM deliveries WHERE status='failed'")
+    await c.message.answer(f'<b>Статистика</b>\nКаналов: {ch}\nАктивных кампаний: {camps}\nУспешных публикаций: {sent}\nОшибок: {failed}')
+    await c.answer()
+
+async def deliver(campaign, scheduled_at):
+    async with db.pool.acquire() as conn:
+        channels=await conn.fetch('SELECT cc.chat_id FROM campaign_channels cc JOIN channels ch USING(chat_id) WHERE cc.campaign_id=$1 AND ch.active=TRUE',campaign['id'])
+    for row in channels:
+        chat_id=row['chat_id']
+        async with db.pool.acquire() as conn:
+            exists=await conn.fetchval('SELECT EXISTS(SELECT 1 FROM deliveries WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3)',campaign['id'],chat_id,scheduled_at)
+            if exists: continue
+            await conn.execute("INSERT INTO deliveries(campaign_id,chat_id,scheduled_at,status) VALUES($1,$2,$3,'failed') ON CONFLICT DO NOTHING",campaign['id'],chat_id,scheduled_at)
+        status='sent'; error=None
+        try:
+            await bot.copy_message(chat_id=chat_id,from_chat_id=campaign['source_chat_id'],message_id=campaign['source_message_id'])
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after+1)
+            try: await bot.copy_message(chat_id=chat_id,from_chat_id=campaign['source_chat_id'],message_id=campaign['source_message_id'])
+            except Exception as ex: status='failed'; error=str(ex)[:500]
+        except (TelegramForbiddenError, TelegramBadRequest) as e:
+            status='failed'; error=str(e)[:500]
+            if isinstance(e,TelegramForbiddenError):
+                async with db.pool.acquire() as conn: await conn.execute('UPDATE channels SET active=FALSE WHERE chat_id=$1',chat_id)
+        except TelegramNetworkError as e:
+            status='failed'; error=str(e)[:500]
+        except Exception as e:
+            status='failed'; error=str(e)[:500]
+        async with db.pool.acquire() as conn:
+            await conn.execute('UPDATE deliveries SET status=$4,error=$5,sent_at=CASE WHEN $4=\'sent\' THEN now() ELSE NULL END WHERE campaign_id=$1 AND chat_id=$2 AND scheduled_at=$3',campaign['id'],chat_id,scheduled_at,status,error)
+        await asyncio.sleep(SEND_DELAY)
+
+async def scheduler():
+    while True:
+        try:
+            now=datetime.now(timezone.utc)
+            async with db.pool.acquire() as conn:
+                due=await conn.fetch("SELECT * FROM campaigns WHERE status='active' AND next_run_at <= $1 ORDER BY next_run_at LIMIT 20",now)
+            for camp in due:
+                # Claim this run by advancing next_run_at before network I/O; unique delivery keys prevent duplicates.
+                scheduled=camp['next_run_at']
+                next_at=scheduled+timedelta(seconds=camp['interval_seconds'])
+                async with db.pool.acquire() as conn:
+                    if camp['ends_at'] <= now or scheduled >= camp['ends_at']:
+                        await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1",camp['id']); continue
+                    updated=await conn.execute("UPDATE campaigns SET next_run_at=$2,last_run_at=$3 WHERE id=$1 AND status='active' AND next_run_at=$4",camp['id'],next_at,now,scheduled)
+                if updated.endswith('1'):
+                    await deliver(camp,scheduled)
+                    async with db.pool.acquire() as conn:
+                        await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND ends_at <= now()",camp['id'])
+        except Exception:
+            log.exception('scheduler iteration failed')
+        await asyncio.sleep(5)
+
+async def run():
+    await db.init(os.environ['DATABASE_URL'])
+    ids=[int(x.strip()) for x in os.getenv('ADMIN_IDS','').split(',') if x.strip()]
+    await db.add_env_admins(ids)
+    asyncio.create_task(scheduler())
+    asyncio.create_task(payment_watcher())
+    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+
+if __name__ == '__main__': asyncio.run(run())

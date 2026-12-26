@@ -322,6 +322,23 @@ async def channels(c: CallbackQuery):
     await c.message.answer(text, reply_markup=keyboard)
     await c.answer()
 
+@dp.callback_query(F.data.startswith('channeloff:'))
+async def channel_off(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id):
+        return await c.answer('Нет доступа', show_alert=True)
+    try:
+        chat_id = int(c.data.split(':', 1)[1])
+    except ValueError:
+        return await c.answer('Некорректный канал', show_alert=True)
+    async with db.pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT title FROM channels WHERE chat_id=$1 AND active=TRUE", chat_id)
+        if not row:
+            return await c.answer('Канал уже отключён или не найден', show_alert=True)
+        await conn.execute("UPDATE channels SET active=FALSE WHERE chat_id=$1", chat_id)
+    await c.message.answer(f'Канал <b>{html.escape(row["title"])}</b> отключён. Новые публикации в него отправляться не будут.')
+    await c.answer('Канал отключён')
+
+
 @dp.callback_query(F.data == 'newcamp')
 async def newcamp(c: CallbackQuery, state: FSMContext):
     if not await db.has_access(c.from_user.id):

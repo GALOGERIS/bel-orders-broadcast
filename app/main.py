@@ -157,7 +157,8 @@ async def main_kb(user_id: int | None = None):
     rows = [
         [InlineKeyboardButton(text='📡 Доступные каналы и статусы', callback_data='channels')],
         [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Мои рассылки', callback_data='campaigns')],
-        [InlineKeyboardButton(text='👤 Мой профиль', callback_data='profile'), InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')],
+        [InlineKeyboardButton(text='👤 Мой профиль', callback_data='profile'), InlineKeyboardButton(text='🛡 SCAM BASE', callback_data='scaminfo')],
+        [InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')],
         [InlineKeyboardButton(text='🧩 Шаблоны', callback_data='templates'), InlineKeyboardButton(text='📥 Экспорт Excel', callback_data='export_xlsx')]
     ]
     if user_id is not None and await db.is_admin(user_id):
@@ -953,7 +954,7 @@ def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, c
 def parse_scam_target(raw: str):
     value = (raw or "").strip()
     value = re.sub(r"^https?://", "", value, flags=re.I).rstrip("/")
-    value = re.sub(r"^(www\\.)?t\\.me/", "", value, flags=re.I)
+    value = re.sub(r"^(www\.)?t\.me/", "", value, flags=re.I)
     if value.startswith("@"):
         value = value[1:]
     if value.isdigit():
@@ -961,6 +962,11 @@ def parse_scam_target(raw: str):
     if re.fullmatch(r"[A-Za-z0-9_]{5,32}", value):
         return ("username", value.lower(), "@" + value)
     return None
+
+@dp.callback_query(F.data == 'scaminfo')
+async def scam_info(c: CallbackQuery):
+    await c.message.answer('🛡 <b>UTRONIX SCAM BASE</b>\\nПроверка: <code>/scam @username</code> или <code>/scam Telegram_ID</code>.\\nЖалоба с обязательным доказательством: <code>/report</code>.\\n\\nПубликуются только жалобы, одобренные администратором. Отсутствие записи не гарантирует безопасность сделки.')
+    await c.answer()
 
 @dp.message(Command("scam"))
 async def scam_command(m: Message, state: FSMContext):
@@ -1019,7 +1025,7 @@ async def scam_evidence_input(m: Message, state: FSMContext):
         evidence, evidence_type = m.photo[-1].file_id, "photo"
     elif m.document:
         evidence, evidence_type = m.document.file_id, "document"
-    elif m.text and re.search(r"https?://\\S+", m.text):
+    elif m.text and re.search(r"https?://\S+", m.text):
         evidence, evidence_type = m.text.strip()[:2000], "link"
     if not evidence:
         return await m.answer("Нужно доказательство: отправьте фото, документ или сообщение со ссылкой https://…")

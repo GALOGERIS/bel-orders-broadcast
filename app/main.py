@@ -513,16 +513,25 @@ async def toggle(c: CallbackQuery):
     cid=int(c.data.split(':')[1])
     async with db.pool.acquire() as conn:
         status=await conn.fetchval('SELECT status FROM campaigns WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)',cid,await db.is_admin(c.from_user.id),c.from_user.id)
-        if status=='active': await conn.execute("UPDATE campaigns SET status='paused' WHERE id=$1",cid)
-        elif status=='paused': await conn.execute("UPDATE campaigns SET status='active',next_run_at=now() WHERE id=$1",cid)
-        else: return await c.answer('Кампания уже завершена',show_alert=True)
+        if status is None:
+            return await c.answer('Рассылка не найдена или у вас нет доступа', show_alert=True)
+        if status=='active':
+            await conn.execute("UPDATE campaigns SET status='paused' WHERE id=$1",cid)
+        elif status=='paused':
+            await conn.execute("UPDATE campaigns SET status='active',next_run_at=now() WHERE id=$1",cid)
+        else:
+            return await c.answer('Кампания уже завершена',show_alert=True)
     await c.answer('Статус изменён'); await c.message.edit_reply_markup(reply_markup=None)
 
 @dp.callback_query(F.data.startswith('stop:'))
 async def stop(c: CallbackQuery):
     cid=int(c.data.split(':')[1])
-    async with db.pool.acquire() as conn: await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
-    await c.answer('Кампания завершена'); await c.message.edit_reply_markup(reply_markup=None)
+    async with db.pool.acquire() as conn:
+        result = await conn.execute("UPDATE campaigns SET status='completed' WHERE id=$1 AND status IN ('active','paused') AND ($2::boolean OR owner_user_id=$3)",cid,await db.is_admin(c.from_user.id),c.from_user.id)
+    if not result.endswith('1'):
+        return await c.answer('Рассылка не найдена, уже завершена или у вас нет доступа', show_alert=True)
+    await c.answer('Кампания завершена')
+    await c.message.edit_reply_markup(reply_markup=None)
 
 @dp.callback_query(F.data == 'access_list')
 async def access_list(c: CallbackQuery):

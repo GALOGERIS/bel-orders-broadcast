@@ -1108,8 +1108,17 @@ async def scam_history(c: CallbackQuery):
         target = ("@" + row["target_username"]) if row["target_username"] else ("ID " + str(row["target_id"]))
         created = row["created_at"].astimezone(TZ).strftime("%d.%m.%Y %H:%M")
         lines.append(f"\n<b>#{row['id']}</b> · {html.escape(target)}\n{html.escape(row['category'])} · {labels.get(row['status'], row['status'])}\n<i>{created}</i>")
-        lines.append(f'<a href="https://t.me/{(await bot.get_me()).username}?start=scamcase_{row["id"]}">Открыть карточку жалобы</a>')
-    await c.message.answer("\n".join(lines), reply_markup=SCAM_MENU)
+
+    await c.message.answer("\n".join(lines))
+    for row in rows:
+        target = ("@" + row["target_username"]) if row["target_username"] else ("ID " + str(row["target_id"]))
+        await c.message.answer(
+            f"Жалоба #{row['id']} · {html.escape(target)}",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="📂 Открыть карточку дела", callback_data=f"scamcase:{row['id']}")
+            ]])
+        )
+    await c.message.answer("Меню SCAM BASE:", reply_markup=SCAM_MENU)
 
 @dp.callback_query(F.data == "scam_moderation")
 async def scam_moderation(c: CallbackQuery):

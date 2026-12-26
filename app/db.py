@@ -35,6 +35,26 @@ CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, username TEXT, fir
 CREATE TABLE IF NOT EXISTS payment_invoices (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(user_id), invoice_code TEXT NOT NULL UNIQUE, amount_nano BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','expired')), tx_hash TEXT UNIQUE, tx_lt TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), paid_at TIMESTAMPTZ);
 CREATE INDEX IF NOT EXISTS payment_invoice_pending_idx ON payment_invoices(status, created_at);
 CREATE INDEX IF NOT EXISTS campaigns_due_idx ON campaigns(status, next_run_at);
+CREATE TABLE IF NOT EXISTS campaign_templates (
+  id BIGSERIAL PRIMARY KEY,
+  owner_user_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  source_chat_id BIGINT NOT NULL,
+  source_message_id BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS campaign_templates_owner_idx ON campaign_templates(owner_user_id, id DESC);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id BIGSERIAL PRIMARY KEY,
+  actor_user_id BIGINT,
+  action TEXT NOT NULL,
+  entity_type TEXT,
+  entity_id TEXT,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_log_created_idx ON audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS deliveries_failed_idx ON deliveries(status, scheduled_at DESC);
 """
 
 async def init(dsn: str):
@@ -113,3 +133,19 @@ async def set_access(user_id: int, enabled: bool):
                     "UPDATE campaigns SET status='completed' WHERE owner_user_id=$1 AND status IN ('active','paused')",
                     user_id
                 )
+
+async def log_event(actor_user_id: int | None, action: str, entity_type: str | None = None,
+                    entity_id: str | None = None, details: dict | None = None):
+    import json
+    async with pool.acquire() as c:
+        await c.execute(
+            "INSERT INTO audit_log(actor_user_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5::jsonb)",
+            actor_user_id, action, entity_type, entity_id, json.dumps(details or {}, ensure_ascii=False)
+        )
+
+async def save_template(owner_user_id: int, title: str, source_chat_id: int, source_message_id: int):
+    async with pool.acquire() as c:
+        return await c.fetchval(
+            "INSERT INTO campaign_templates(owner_user_id,title,source_chat_id,source_message_id) VALUES($1,$2,$3,$4) RETURNING id",
+            owner_user_id, title, source_chat_id, source_message_id
+        )

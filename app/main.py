@@ -253,7 +253,7 @@ async def addch_input(m: Message, state: FSMContext):
 async def channels(c: CallbackQuery):
     async with db.pool.acquire() as conn: rows = await conn.fetch('SELECT chat_id,title,username FROM channels WHERE active=TRUE ORDER BY title')
     if not rows: text='Пока нет подключённых каналов.'
-    else: text='<b>Подключённые каналы</b>\n'+'\n'.join(f'• {r["title"]} ({"@"+r["username"] if r["username"] else r["chat_id"]})' for r in rows)
+    else: text='<tg-emoji emoji-id="6208637408351625817">🇸🇻</tg-emoji> <b>Подключённые каналы</b>\n'+'\n'.join(f'• {r["title"]} ({"@"+r["username"] if r["username"] else r["chat_id"]})' for r in rows)
     await c.message.answer(text); await c.answer()
 
 @dp.callback_query(F.data == 'newcamp')

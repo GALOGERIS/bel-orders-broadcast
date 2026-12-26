@@ -268,7 +268,7 @@ async def newcamp(c: CallbackQuery, state: FSMContext):
     async with db.pool.acquire() as conn: n = await conn.fetchval('SELECT count(*) FROM channels WHERE active=TRUE')
     if not n: await c.answer('Сначала подключите хотя бы один канал.', show_alert=True); return
     await state.set_state(Flow.campaign_content)
-    await c.message.answer('Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
+    await c.message.answer('<tg-emoji emoji-id="6208229704286084834">🇸🇻</tg-emoji> Отправьте сообщение для публикации: текст, фото, видео, GIF или документ. Я скопирую его в выбранные каналы без отметки «переслано».')
     await c.answer()
 
 @dp.message(Flow.campaign_content)

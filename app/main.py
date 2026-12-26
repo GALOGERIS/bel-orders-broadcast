@@ -1681,10 +1681,7 @@ async def scam_plain_username(m: Message):
 
 
 async def process_chat_join(chat_id: int, member):
-    if not member.username:
-        log.info("clone_monitor: joined user has no username chat_id=%s user_id=%s", chat_id, member.id)
-        return
-    username = member.username.strip().lstrip("@").lower()
+    username = (member.username or "").strip().lstrip("@").lower()
     async with db.pool.acquire() as conn:
         connected = await conn.fetchval(
             "SELECT EXISTS(SELECT 1 FROM channels WHERE chat_id=$1 AND active=TRUE)",
@@ -1701,22 +1698,23 @@ async def process_chat_join(chat_id: int, member):
         )
     import difflib
     matches = []
-    for known_member in known_members:
-        known = (known_member["username"] or "").strip().lstrip("@").lower()
-        ratio = difflib.SequenceMatcher(None, username, known).ratio()
-        near_match = min(len(username), len(known)) >= 6 and abs(len(username)-len(known)) <= 1 and ratio >= 0.85
-        if username == known or ratio >= 0.90 or near_match:
-            matches.append((known_member, ratio))
+    if username:
+        for known_member in known_members:
+            known = (known_member["username"] or "").strip().lstrip("@").lower()
+            ratio = difflib.SequenceMatcher(None, username, known).ratio()
+            near_match = min(len(username), len(known)) >= 6 and abs(len(username)-len(known)) <= 1 and ratio >= 0.85
+            if username == known or ratio >= 0.90 or near_match:
+                matches.append((known_member, ratio))
     async with db.pool.acquire() as conn:
         await conn.execute(
             """INSERT INTO chat_seen_members(chat_id,user_id,username,first_name)
                VALUES($1,$2,$3,$4)
                ON CONFLICT(chat_id,user_id) DO UPDATE SET
                  username=EXCLUDED.username, first_name=EXCLUDED.first_name, last_seen_at=now()""",
-            chat_id, member.id, username, member.first_name
+            chat_id, member.id, username or None, member.first_name
         )
     log.info("clone_monitor: joined chat_id=%s user_id=%s username=%s known=%s matches=%s",
-             chat_id, member.id, username, len(known_members), len(matches))
+             chat_id, member.id, username or "<none>", len(known_members), len(matches))
     if not matches:
         return
     matches.sort(key=lambda item:item[1], reverse=True)
@@ -1748,12 +1746,44 @@ async def process_chat_join(chat_id: int, member):
         log.exception("clone_monitor: alert send failed chat_id=%s", chat_id)
 
 
-@dp.message(F.new_chat_members)
-async def chat_clone_monitor(m: Message):
-    if m.chat.type not in ("group", "supergroup"):
-        return
-    for member in m.new_chat_members or []:
-        await process_chat_join(m.chat.id, member)
+async def chat_history_middleware(handler, event: Message, data: dict):
+    # Собираем историю участников по сообщениям в подключённых группах,
+    # не перехватывая и не меняя обработку самих сообщений.
+    user = getattr(event, "from_user", None)
+    if (
+        event.chat.type in ("group", "supergroup")
+        and user is not None
+        and not user.is_bot
+        and db.pool is not None
+    ):
+        try:
+            async with db.pool.acquire() as conn:
+                connected = await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM channels WHERE chat_id=$1 AND active=TRUE)",
+                    event.chat.id
+                )
+                known = await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM chat_seen_members WHERE chat_id=$1 AND user_id=$2)",
+                    event.chat.id, user.id
+                ) if connected else False
+                if connected and known:
+                    await conn.execute(
+                        """UPDATE chat_seen_members
+                           SET username=$3, first_name=$4, last_seen_at=now()
+                           WHERE chat_id=$1 AND user_id=$2""",
+                        event.chat.id, user.id, user.username, user.first_name
+                    )
+            if connected and not known:
+                # Если событие вступления не дошло, первое сообщение всё равно
+                # добавит участника в историю и проверит похожие username.
+                await process_chat_join(event.chat.id, user)
+        except Exception:
+            log.exception("clone_monitor: failed to collect chat member chat_id=%s user_id=%s",
+                          event.chat.id, user.id)
+    return await handler(event, data)
+
+
+dp.message.outer_middleware(chat_history_middleware)
 
 
 @dp.chat_member()

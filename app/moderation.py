@@ -1,0 +1,352 @@
+import asyncio
+import html
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+
+from aiogram import F
+from aiogram.types import Message, CallbackQuery, ChatMemberUpdated, ChatPermissions, InlineKeyboardMarkup, InlineKeyboardButton
+
+log = logging.getLogger("utronix-moderation")
+
+
+def _duration(value: str):
+    m = re.fullmatch(r"(\d{1,4})\s*(м|мин|минут|ч|час|часа|часов|д|дн|день|дня|дней)", (value or "").strip().lower())
+    if not m:
+        return None
+    n, unit = int(m.group(1)), m.group(2)
+    seconds = n * (60 if unit in ("м", "мин", "минут") else 3600 if unit in ("ч", "час", "часа", "часов") else 86400)
+    return seconds if 60 <= seconds <= 366 * 86400 else None
+
+
+async def _is_chat_admin(bot, chat_id, user_id):
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+        return member.status in ("creator", "administrator")
+    except Exception:
+        return False
+
+
+async def _resolve_target(message: Message, args: list[str], db):
+    if message.reply_to_message and message.reply_to_message.from_user:
+        u = message.reply_to_message.from_user
+        return u.id, u.username, args
+    if not args:
+        return None, None, args
+    token = args[0].strip()
+    if token.isdigit():
+        return int(token), None, args[1:]
+    username = token.lstrip("@").lower()
+    if not re.fullmatch(r"[a-z0-9_]{5,32}", username):
+        return None, None, args
+    async with db.pool.acquire() as conn:
+        row = await conn.fetchrow("""SELECT user_id, username FROM (
+            SELECT user_id, username, 1 AS priority FROM chat_seen_members WHERE lower(username)=$1
+            UNION ALL SELECT user_id, username, 2 AS priority FROM users WHERE lower(username)=$1
+        ) q ORDER BY priority LIMIT 1""", username)
+    return (int(row["user_id"]), row["username"], args[1:]) if row else (None, None, args[1:])
+
+
+async def _log(db, actor, action, chat_id, target, reason="", extra=None):
+    data = {"chat_id": chat_id, "target_id": target, "reason": reason}
+    if extra:
+        data.update(extra)
+    await db.log_event(actor, action, "telegram_user", str(target), data)
+
+
+def register_moderation(dp, bot, db):
+    async def membership(event: ChatMemberUpdated):
+        chat = event.chat
+        if chat.type not in ("group", "supergroup"):
+            return
+        status = event.new_chat_member.status
+        active = status in ("administrator", "member")
+        async with db.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO moderation_chats(chat_id,title,chat_type,active)
+                VALUES($1,$2,$3,$4) ON CONFLICT(chat_id) DO UPDATE SET title=EXCLUDED.title,
+                chat_type=EXCLUDED.chat_type,active=EXCLUDED.active,updated_at=now()""",
+                chat.id, chat.title or "", chat.type, active)
+            await conn.execute("""INSERT INTO group_moderation_settings(chat_id,enabled)
+                VALUES($1,TRUE) ON CONFLICT(chat_id) DO NOTHING""", chat.id)
+            bans = await conn.fetch("SELECT user_id FROM global_bans WHERE revoked_at IS NULL") if active else []
+        for row in bans:
+            try:
+                await bot.ban_chat_member(chat.id, row["user_id"])
+            except Exception:
+                log.info("Could not apply existing global ban chat=%s user=%s", chat.id, row["user_id"])
+
+    async def new_member(event: ChatMemberUpdated):
+        if event.chat.type not in ("group", "supergroup"):
+            return
+        new = event.new_chat_member
+        if new.status not in ("member", "restricted") or new.user.is_bot:
+            return
+        async with db.pool.acquire() as conn:
+            globally_banned = await conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM global_bans WHERE user_id=$1 AND revoked_at IS NULL)", new.user.id)
+            settings = await conn.fetchrow(
+                "SELECT * FROM group_moderation_settings WHERE chat_id=$1 AND enabled=TRUE AND captcha=TRUE",
+                event.chat.id)
+        if globally_banned:
+            try:
+                await bot.ban_chat_member(event.chat.id, new.user.id)
+                await bot.send_message(event.chat.id, "⛔ Участник заблокирован по глобальному списку UTRONIX.")
+            except Exception:
+                log.exception("Global ban enforcement failed chat=%s user=%s", event.chat.id, new.user.id)
+            return
+        if not settings:
+            return
+        try:
+            await bot.restrict_chat_member(event.chat.id, new.user.id, permissions=ChatPermissions(can_send_messages=False))
+            kb = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ Я не бот", callback_data=f"modcaptcha:{new.user.id}:{event.chat.id}")
+            ]])
+            await bot.send_message(event.chat.id,
+                f"👋 {html.escape(new.user.full_name)}, подтвердите, что вы человек, в течение 2 минут.", reply_markup=kb)
+            await asyncio.sleep(120)
+            member = await bot.get_chat_member(event.chat.id, new.user.id)
+            if member.status == "restricted":
+                await bot.ban_chat_member(event.chat.id, new.user.id)
+                await bot.send_message(event.chat.id, "⛔ Участник не прошёл проверку и был удалён.")
+        except Exception:
+            log.exception("Captcha failed chat=%s user=%s", event.chat.id, new.user.id)
+
+    async def captcha_callback(c: CallbackQuery):
+        try:
+            target_id, chat_id = map(int, c.data.split(":")[1:3])
+        except Exception:
+            return await c.answer("Проверка недействительна.", show_alert=True)
+        if c.from_user.id != target_id:
+            return await c.answer("Эта проверка предназначена другому участнику.", show_alert=True)
+        try:
+            await bot.restrict_chat_member(chat_id, target_id, permissions=ChatPermissions(
+                can_send_messages=True, can_send_audios=True, can_send_documents=True,
+                can_send_photos=True, can_send_videos=True, can_send_video_notes=True,
+                can_send_voice_notes=True, can_send_polls=True, can_send_other_messages=True,
+                can_add_web_page_previews=True))
+            await c.message.edit_text("✅ Проверка пройдена. Добро пожаловать!")
+            await c.answer("Готово")
+        except Exception:
+            await c.answer("Не удалось снять ограничения.", show_alert=True)
+
+    async def automod_middleware(handler, event: Message, data: dict):
+        if event.chat.type in ("group", "supergroup") and event.from_user and not event.from_user.is_bot:
+            try:
+                async with db.pool.acquire() as conn:
+                    settings = await conn.fetchrow(
+                        "SELECT * FROM group_moderation_settings WHERE chat_id=$1 AND enabled=TRUE", event.chat.id)
+                if settings and not await _is_chat_admin(bot, event.chat.id, event.from_user.id):
+                    value = event.text or event.caption or ""
+                    violation = None
+                    if settings["anti_links"] and re.search(r"(https?://|t\.me/|www\.)", value, re.I):
+                        violation = "Запрещённые ссылки"
+                    if settings["anti_flood"] and not violation:
+                        async with db.pool.acquire() as conn:
+                            await conn.execute("INSERT INTO moderation_message_events(chat_id,user_id,message_text) VALUES($1,$2,$3)",
+                                               event.chat.id, event.from_user.id, value[:500])
+                            recent = await conn.fetchval("""SELECT count(*) FROM moderation_message_events
+                                WHERE chat_id=$1 AND user_id=$2 AND created_at>now()-interval '8 seconds'""",
+                                event.chat.id, event.from_user.id)
+                            await conn.execute("DELETE FROM moderation_message_events WHERE created_at<now()-interval '2 days'")
+                        if recent >= 7:
+                            violation = "Флуд"
+                    if violation:
+                        try:
+                            await event.delete()
+                        except Exception:
+                            return await handler(event, data)
+                        async with db.pool.acquire() as conn:
+                            await conn.execute("""INSERT INTO moderation_warnings(chat_id,user_id,moderator_id,reason)
+                                VALUES($1,$2,0,$3)""", event.chat.id, event.from_user.id, violation)
+                            count = await conn.fetchval("""SELECT count(*) FROM moderation_warnings
+                                WHERE chat_id=$1 AND user_id=$2 AND active=TRUE""", event.chat.id, event.from_user.id)
+                        await db.log_event(None, "auto_moderation", "telegram_user", str(event.from_user.id),
+                                           {"chat_id": event.chat.id, "reason": violation, "count": count})
+                        if count >= int(settings["warn_limit"]):
+                            try:
+                                await bot.restrict_chat_member(event.chat.id, event.from_user.id,
+                                    permissions=ChatPermissions(can_send_messages=False),
+                                    until_date=datetime.now(timezone.utc) + timedelta(hours=1))
+                            except Exception:
+                                log.exception("Automod mute failed chat=%s user=%s", event.chat.id, event.from_user.id)
+                        try:
+                            await bot.send_message(event.chat.id,
+                                f"⚠️ Сообщение удалено: {violation}. Предупреждений: {count}/{settings['warn_limit']}.")
+                        except Exception:
+                            pass
+            except Exception:
+                log.exception("Automod middleware error chat=%s", event.chat.id)
+        return await handler(event, data)
+
+    async def commands(m: Message):
+        if not m.from_user:
+            return
+        match = re.match(r"^(бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
+                         (m.text or "").strip(), re.I | re.S)
+        if not match:
+            return
+        command = match.group(1).lower()
+        args = (match.group(2) or "").split()
+        global_cmd = command in ("глобан", "снять глобан")
+        if m.chat.type not in ("group", "supergroup") and not global_cmd:
+            return
+        if global_cmd:
+            if not await db.is_admin(m.from_user.id):
+                return await m.reply("⛔ Глобальная модерация доступна только главным администраторам UTRONIX.")
+        elif not await _is_chat_admin(bot, m.chat.id, m.from_user.id):
+            return await m.reply("⛔ Команда доступна только администраторам этой группы.")
+
+        if command == "модерация":
+            if not args or args[0].lower() not in ("включить", "выключить"):
+                return await m.reply("Формат: Модерация включить / Модерация выключить")
+            enabled = args[0].lower() == "включить"
+            async with db.pool.acquire() as conn:
+                await conn.execute("""INSERT INTO moderation_chats(chat_id,title,chat_type,active)
+                    VALUES($1,$2,$3,TRUE) ON CONFLICT(chat_id) DO UPDATE SET active=TRUE,updated_at=now()""",
+                    m.chat.id, m.chat.title or "", m.chat.type)
+                await conn.execute("""INSERT INTO group_moderation_settings(chat_id,enabled) VALUES($1,$2)
+                    ON CONFLICT(chat_id) DO UPDATE SET enabled=$2,updated_at=now()""", m.chat.id, enabled)
+            await _log(db, m.from_user.id, "moderation_toggle", m.chat.id, 0, extra={"enabled": enabled})
+            return await m.reply("🛡 Модерация " + ("включена." if enabled else "выключена.") +
+                                 " Настройки: Антиссылки включить, Антифлуд включить, Капча включить.")
+        if command in ("антиссылки", "антифлуд", "капча"):
+            if not args or args[0].lower() not in ("включить", "выключить"):
+                return await m.reply(f"Формат: {command.capitalize()} включить / выключить")
+            column = {"антиссылки": "anti_links", "антифлуд": "anti_flood", "капча": "captcha"}[command]
+            async with db.pool.acquire() as conn:
+                enabled = await conn.fetchval("SELECT enabled FROM group_moderation_settings WHERE chat_id=$1", m.chat.id)
+                if not enabled:
+                    return await m.reply("Сначала включите модерацию: Модерация включить")
+                await conn.execute(f"UPDATE group_moderation_settings SET {column}=$2,updated_at=now() WHERE chat_id=$1",
+                                   m.chat.id, args[0].lower() == "включить")
+            return await m.reply(f"Настройка «{command}» обновлена.")
+
+        target_id, username, remaining = await _resolve_target(m, args, db)
+        if global_cmd:
+            if not target_id:
+                return await m.reply("Не удалось определить Telegram ID. Укажите известный боту @username/ID или ответьте на сообщение пользователя.")
+            reason = " ".join(remaining).strip() or "Глобальная блокировка по решению администратора"
+            if command == "глобан":
+                async with db.pool.acquire() as conn:
+                    existed = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM global_bans WHERE user_id=$1)", target_id)
+                    await conn.execute("""INSERT INTO global_bans(user_id,username,reason,banned_by,revoked_at)
+                        VALUES($1,$2,$3,$4,NULL) ON CONFLICT(user_id) DO UPDATE SET username=EXCLUDED.username,
+                        reason=EXCLUDED.reason,banned_by=EXCLUDED.banned_by,created_at=now(),revoked_at=NULL""",
+                        target_id, username, reason, m.from_user.id)
+                    await conn.execute("DELETE FROM global_ban_results WHERE user_id=$1", target_id)
+                    if not existed:
+                        report_id = await conn.fetchval("""INSERT INTO scam_reports
+                            (reporter_id,target_username,target_id,evidence,evidence_type,category,status,reviewed_by,reviewed_at)
+                            VALUES($1,$2,$3,$4,'text','Глобальный бан — решение администратора','approved',$1,now()) RETURNING id""",
+                            m.from_user.id, username, target_id, "Глобальная блокировка. Причина: " + reason)
+                        await conn.execute("""INSERT INTO scam_records(target_username,target_id,category,source_report_id)
+                            VALUES($1,$2,'Глобальный бан — решение администратора',$3) ON CONFLICT(source_report_id) DO NOTHING""",
+                            username, target_id, report_id)
+                    chats = await conn.fetch("SELECT chat_id,title FROM moderation_chats WHERE active=TRUE ORDER BY chat_id")
+                success, failures = 0, []
+                for chat in chats:
+                    try:
+                        await bot.ban_chat_member(chat["chat_id"], target_id)
+                        status, error = "заблокирован", None
+                        success += 1
+                    except Exception as exc:
+                        status, error = "ошибка", str(exc)[:400]
+                        failures.append((chat["title"] or str(chat["chat_id"]), error))
+                    async with db.pool.acquire() as conn:
+                        await conn.execute("""INSERT INTO global_ban_results(user_id,chat_id,status,error)
+                            VALUES($1,$2,$3,$4) ON CONFLICT(user_id,chat_id) DO UPDATE SET
+                            status=EXCLUDED.status,error=EXCLUDED.error,updated_at=now()""",
+                            target_id, chat["chat_id"], status, error)
+                await _log(db, m.from_user.id, "global_ban", 0, target_id, reason,
+                           {"username": username, "success": success, "failed": len(failures)})
+                out = f"🔨 <b>Глобальная блокировка</b>\nID: <code>{target_id}</code>" + (f" (@{html.escape(username)})" if username else "")
+                out += f"\nЗаблокирован в чатах: <b>{success}</b>\nОшибок: <b>{len(failures)}</b>\nЗапись добавлена в SCAM BASE.\nПричина: {html.escape(reason)}"
+                if failures:
+                    out += "\n\nНе удалось:\n" + "\n".join("• " + html.escape(t) + ": " + html.escape(e[:120]) for t, e in failures[:5])
+                return await m.reply(out)
+            async with db.pool.acquire() as conn:
+                await conn.execute("UPDATE global_bans SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", target_id)
+                chats = await conn.fetch("SELECT chat_id FROM moderation_chats WHERE active=TRUE ORDER BY chat_id")
+                await conn.execute("DELETE FROM global_ban_results WHERE user_id=$1", target_id)
+            success, failures = 0, []
+            for chat in chats:
+                try:
+                    await bot.unban_chat_member(chat["chat_id"], target_id, only_if_banned=True)
+                    success += 1
+                except Exception as exc:
+                    failures.append(str(exc)[:150])
+            await _log(db, m.from_user.id, "global_unban", 0, target_id, "Снятие глобальной блокировки",
+                       {"success": success, "failed": len(failures)})
+            return await m.reply(f"✅ Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Запись SCAM BASE сохранена в истории.")
+
+        if not target_id:
+            return await m.reply("Укажите @username или Telegram ID либо ответьте командой на сообщение пользователя.")
+        if target_id == m.from_user.id:
+            return await m.reply("Нельзя применить действие к самому себе.")
+        if await _is_chat_admin(bot, m.chat.id, target_id):
+            return await m.reply("Нельзя модерировать администратора группы.")
+        reason = " ".join(remaining).strip() or "Нарушение правил группы"
+        try:
+            if command == "бан":
+                await bot.ban_chat_member(m.chat.id, target_id); result = "🔨 Пользователь заблокирован."
+            elif command == "разбан":
+                await bot.unban_chat_member(m.chat.id, target_id, only_if_banned=True); result = "✅ Блокировка снята."
+            elif command == "кик":
+                await bot.ban_chat_member(m.chat.id, target_id)
+                await bot.unban_chat_member(m.chat.id, target_id, only_if_banned=True)
+                result = "👢 Пользователь исключён из группы."
+            elif command == "мут":
+                seconds = _duration(remaining[0] if remaining else "")
+                if seconds is None:
+                    return await m.reply("Формат: Мут @username 10м причина (также 1ч или 1д).")
+                reason = " ".join(remaining[1:]).strip() or "Нарушение правил группы"
+                until = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+                await bot.restrict_chat_member(m.chat.id, target_id,
+                    permissions=ChatPermissions(can_send_messages=False), until_date=until)
+                result = "🔇 Мут до " + until.astimezone().strftime("%d.%m.%Y %H:%M")
+            elif command == "размут":
+                await bot.restrict_chat_member(m.chat.id, target_id, permissions=ChatPermissions(
+                    can_send_messages=True, can_send_audios=True, can_send_documents=True,
+                    can_send_photos=True, can_send_videos=True, can_send_video_notes=True,
+                    can_send_voice_notes=True, can_send_polls=True, can_send_other_messages=True,
+                    can_add_web_page_previews=True))
+                result = "🔊 Ограничения сняты."
+            elif command == "варн":
+                async with db.pool.acquire() as conn:
+                    await conn.execute("INSERT INTO moderation_warnings(chat_id,user_id,moderator_id,reason) VALUES($1,$2,$3,$4)",
+                                       m.chat.id, target_id, m.from_user.id, reason)
+                    count = await conn.fetchval("SELECT count(*) FROM moderation_warnings WHERE chat_id=$1 AND user_id=$2 AND active=TRUE",
+                                                m.chat.id, target_id)
+                    limit = await conn.fetchval("SELECT warn_limit FROM group_moderation_settings WHERE chat_id=$1", m.chat.id) or 3
+                result = f"⚠️ Предупреждение {count}/{limit}."
+                if count >= limit:
+                    await bot.restrict_chat_member(m.chat.id, target_id,
+                        permissions=ChatPermissions(can_send_messages=False),
+                        until_date=datetime.now(timezone.utc) + timedelta(hours=1))
+                    result += " Достигнут лимит — мут на 1 час."
+            elif command == "снять варн":
+                async with db.pool.acquire() as conn:
+                    row = await conn.fetchrow("SELECT id FROM moderation_warnings WHERE chat_id=$1 AND user_id=$2 AND active=TRUE ORDER BY id DESC LIMIT 1",
+                                              m.chat.id, target_id)
+                    if row:
+                        await conn.execute("UPDATE moderation_warnings SET active=FALSE WHERE id=$1", row["id"])
+                result = "✅ Предупреждение снято." if row else "Активных предупреждений нет."
+            else:
+                return
+            await _log(db, m.from_user.id, command, m.chat.id, target_id, reason, {"username": username})
+            await m.reply(f"{result}\nID: <code>{target_id}</code>" +
+                          (f" (@{html.escape(username)})" if username else "") +
+                          f"\nПричина: {html.escape(reason)}")
+        except Exception:
+            log.exception("Moderation command failed command=%s chat=%s target=%s", command, m.chat.id, target_id)
+            await m.reply("❌ Не удалось выполнить действие. Проверьте права бота: блокировка и ограничение участников.")
+
+    async def captcha_callback_router(c: CallbackQuery):
+        await captcha_callback(c)
+
+    dp.my_chat_member.register(membership)
+    dp.chat_member.register(new_member)
+    dp.callback_query.register(captcha_callback_router, F.data.startswith("modcaptcha:"))
+    dp.message.outer_middleware(automod_middleware)
+    dp.message.register(commands, F.text.regexp(
+        r"(?i)^(бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))

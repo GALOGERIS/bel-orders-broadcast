@@ -30,3 +30,19 @@ Telegram channel publishing bot with channel registry, copy-based publishing (no
 
 ## Restore
 `cat backup.sql | docker compose exec -T db psql -U broadcast -d broadcast`
+
+
+## Paid user access (TON)
+- Set `TON_WALLET` to the receiving wallet and configure `TONCENTER_API_KEY` in the VPS `.env` file.
+- Start the bot, then the owner runs `/setprice 1.5` (example price in TON).
+- Users pay once; confirmed invoices grant lifetime access. The invoice comment is unique per user/payment and the transaction hash is stored uniquely to prevent reuse.
+- Admin commands: `/setprice AMOUNT`, `/grant TELEGRAM_ID`, `/revoke TELEGRAM_ID`.
+- Paid users can create and manage their own campaigns and view the admin-connected channel list with aggregate sent/failed counts. Only admins can add channels.
+- The database changes are additive; existing campaigns are assigned to their original creator and existing tables/volumes are not dropped.
+
+Add to the server `.env`:
+```env
+TON_WALLET=UQDE8WeFVc-T0RSQtc6fTq5GMtSYy-9KYrfRAecliIPKGtrG
+TONCENTER_API_KEY=YOUR_TONCENTER_API_KEY
+TONCENTER_URL=https://toncenter.com/api/v2
+```

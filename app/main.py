@@ -48,6 +48,9 @@ class Flow(StatesGroup):
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
 
+from .moderation import register_moderation
+register_moderation(dp, bot, db)
+
 async def guard(message: Message) -> bool:
     uid = message.from_user.id
     if await db.is_admin(uid): return True

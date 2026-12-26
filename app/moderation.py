@@ -239,7 +239,7 @@ def register_moderation(dp, bot, db):
             reason = " ".join(remaining).strip() or "Глобальная блокировка по решению администратора"
             if command == "глобан":
                 async with db.pool.acquire() as conn:
-                    existed = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM global_bans WHERE user_id=$1)", target_id)
+                    existed = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM scam_records WHERE target_id=$1 AND category='Глобальный бан — решение администратора')", target_id)
                     await conn.execute("""INSERT INTO global_bans(user_id,username,reason,banned_by,revoked_at)
                         VALUES($1,$2,$3,$4,NULL) ON CONFLICT(user_id) DO UPDATE SET username=EXCLUDED.username,
                         reason=EXCLUDED.reason,banned_by=EXCLUDED.banned_by,created_at=now(),revoked_at=NULL""",
@@ -277,6 +277,7 @@ def register_moderation(dp, bot, db):
                 return await m.reply(out)
             async with db.pool.acquire() as conn:
                 await conn.execute("UPDATE global_bans SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", target_id)
+                await conn.execute("DELETE FROM scam_records WHERE target_id=$1 AND category='Глобальный бан — решение администратора'", target_id)
                 chats = await conn.fetch("SELECT chat_id FROM moderation_chats WHERE active=TRUE ORDER BY chat_id")
                 await conn.execute("DELETE FROM global_ban_results WHERE user_id=$1", target_id)
             success, failures = 0, []
@@ -288,7 +289,7 @@ def register_moderation(dp, bot, db):
                     failures.append(str(exc)[:150])
             await _log(db, m.from_user.id, "global_unban", 0, target_id, "Снятие глобальной блокировки",
                        {"success": success, "failed": len(failures)})
-            return await m.reply(f"✅ Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Запись SCAM BASE сохранена в истории.")
+            return await m.reply(f"✅ Глобальная блокировка снята. Разбанено: {success}. Ошибок: {len(failures)}. Активная запись удалена из SCAM BASE; история решения сохранена.")
 
         if not target_id:
             return await m.reply("Укажите @username или Telegram ID либо ответьте командой на сообщение пользователя.")

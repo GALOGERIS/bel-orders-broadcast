@@ -119,7 +119,7 @@ async def main_kb(user_id: int | None = None):
     rows = [
         [InlineKeyboardButton(text='📡 Доступные каналы и статусы', callback_data='channels')],
         [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Мои рассылки', callback_data='campaigns')],
-        [InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')]
+        [InlineKeyboardButton(text='👤 Мой профиль', callback_data='profile'), InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')]
     ]
     if user_id is not None and await db.is_admin(user_id):
         rows.insert(0, [InlineKeyboardButton(text='➕ Подключить канал', callback_data='addch')])
@@ -214,6 +214,59 @@ async def help_cmd(m: Message):
 async def cancel(m: Message, state: FSMContext):
     if not await guard(m): return
     await state.clear(); await m.answer('Действие отменено.', reply_markup=await main_kb(m.from_user.id))
+
+
+@dp.callback_query(F.data == 'profile')
+async def profile(c: CallbackQuery):
+    uid = c.from_user.id
+    admin = await db.is_admin(uid)
+    async with db.pool.acquire() as conn:
+        user = await conn.fetchrow("SELECT username, first_name, access_granted, created_at FROM users WHERE user_id=$1", uid)
+        totals = await conn.fetchrow("""
+            SELECT count(*) AS total,
+                   count(*) FILTER (WHERE status='active') AS active,
+                   count(*) FILTER (WHERE status='paused') AS paused,
+                   count(*) FILTER (WHERE status='completed') AS completed
+            FROM campaigns WHERE owner_user_id=$1
+        """, uid)
+        deliveries = await conn.fetchrow("""
+            SELECT count(*) FILTER (WHERE status='sent') AS sent,
+                   count(*) FILTER (WHERE status='failed') AS failed
+            FROM deliveries d JOIN campaigns ca ON ca.id=d.campaign_id
+            WHERE ca.owner_user_id=$1
+        """, uid)
+    if not user:
+        await db.register_user(uid, c.from_user.username, c.from_user.first_name)
+        user = {"username": c.from_user.username, "first_name": c.from_user.first_name,
+                "access_granted": False, "created_at": None}
+    label = ("@" + user["username"]) if user["username"] else (user["first_name"] or "Пользователь")
+    access = "Администратор" if admin else ("Пожизненный доступ активен" if user["access_granted"] else "Доступ не приобретён")
+    created = user["created_at"].strftime("%d.%m.%Y") if user["created_at"] else "—"
+    await c.message.answer(
+        f'<b>👤 Личный кабинет UTRONIX PULSE</b>\n'
+        f'Пользователь: {html.escape(label)}\n'
+        f'ID: <code>{uid}</code>\n'
+        f'Статус доступа: <b>{access}</b>\n'
+        f'В системе с: {created}\n\n'
+        f'<b>Мои рассылки</b>\n'
+        f'• Всего: {totals["total"]}\n'
+        f'• Активные: {totals["active"]}\n'
+        f'• На паузе: {totals["paused"]}\n'
+        f'• Завершённые: {totals["completed"]}\n\n'
+        f'<b>Публикации</b>\n'
+        f'• Успешно: {deliveries["sent"]}\n'
+        f'• С ошибками: {deliveries["failed"]}',
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Мои рассылки", callback_data="campaigns")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="home")]
+        ])
+    )
+    await c.answer()
+
+@dp.callback_query(F.data == 'home')
+async def home(c: CallbackQuery):
+    await c.message.answer('<b>UTRONIX PULSE</b>\nГлавное меню:', reply_markup=await main_kb(c.from_user.id))
+    await c.answer()
 
 @dp.callback_query(F.data == 'help')
 async def cb_help(c: CallbackQuery):

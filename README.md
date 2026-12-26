@@ -61,3 +61,19 @@ TONCENTER_URL=https://toncenter.com/api/v2
 - Username lookup requires the bot to have previously seen the person in a tracked group or the person to have started the bot. Replying to the person's message or supplying their numeric Telegram ID is the reliable option. Telegram bots cannot resolve arbitrary usernames to IDs on demand.
 - Automatic moderation can delete external links and repeated rapid messages. Warnings are tracked per group; reaching the configured threshold applies a one-hour mute. CAPTCHA is opt-in per group.
 - Telegram API permissions and group-specific restrictions can prevent an action. Each global-ban result is recorded per group; the bot reports failures rather than claiming that every group was successfully moderated.
+
+
+## Ранги команды UTRONIX
+
+Управление ролями выполняется владельцем, заместителем или старшим администратором в личном чате с ботом:
+
+- `Админ список`
+- `Админ добавить @username заместитель`
+- `Админ добавить @username старший`
+- `Админ добавить @username администратор`
+- `Админ добавить @username модератор`
+- `Админ снять @username`
+
+Также можно ответить на сообщение пользователя и написать `Админ добавить модератор` или `Админ снять`.
+
+Ранги по убыванию: Владелец → Заместитель владельца → Старший администратор → Администратор → Модератор. Добавленные сотрудники сразу получают доступ к модерации подключённых групп и SCAM BASE. Глобальный бан доступен владельцу, заместителю и старшему администратору. Нельзя назначить ранг равный или выше своего; владельца нельзя снять через чат.

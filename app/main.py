@@ -1,4 +1,6 @@
-import asyncio, logging, os, html, secrets, urllib.request, urllib.parse, json
+import asyncio, logging, os, html, secrets, urllib.request, urllib.parse, json, io
+from openpyxl import Workbook
+from aiogram.types import BufferedInputFile
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
@@ -34,6 +36,9 @@ class Flow(StatesGroup):
     campaign_repeats = State()
     campaign_days = State()
     campaign_targets = State()
+    campaign_schedule = State()
+    edit_repeats = State()
+    edit_days = State()
 
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
@@ -134,12 +139,14 @@ async def main_kb(user_id: int | None = None):
     rows = [
         [InlineKeyboardButton(text='📡 Доступные каналы и статусы', callback_data='channels')],
         [InlineKeyboardButton(text='✉️ Новая рассылка', callback_data='newcamp'), InlineKeyboardButton(text='⏱ Мои рассылки', callback_data='campaigns')],
-        [InlineKeyboardButton(text='👤 Мой профиль', callback_data='profile'), InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')]
+        [InlineKeyboardButton(text='👤 Мой профиль', callback_data='profile'), InlineKeyboardButton(text='ℹ️ Помощь', callback_data='help')],
+        [InlineKeyboardButton(text='🧩 Шаблоны', callback_data='templates'), InlineKeyboardButton(text='📥 Экспорт Excel', callback_data='export_xlsx')]
     ]
     if user_id is not None and await db.is_admin(user_id):
         rows.insert(0, [InlineKeyboardButton(text='➕ Подключить канал', callback_data='addch')])
         rows.append([InlineKeyboardButton(text='👥 Управление доступом', callback_data='access_list')])
         rows.append([InlineKeyboardButton(text='📊 Общая статистика', callback_data='stats')])
+        rows.append([InlineKeyboardButton(text='🧾 Журнал действий', callback_data='audit')])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 @dp.message(CommandStart())
@@ -196,6 +203,7 @@ async def grant(m: Message):
         await m.answer('Пользователь не найден. Он должен хотя бы один раз запустить бота через /start.')
         return
     await db.set_access(user['user_id'], True)
+    await db.log_event(m.from_user.id, 'access_granted', 'user', str(user['user_id']), {'username': user['username']})
     try:
         await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Администратор выдал вам пожизненный доступ. Отправьте /start, чтобы открыть меню.')
     except Exception:
@@ -214,6 +222,7 @@ async def revoke(m: Message):
         await m.answer('Пользователь не найден. Он должен хотя бы один раз запустить бота через /start.')
         return
     await db.set_access(user['user_id'], False)
+    await db.log_event(m.from_user.id, 'access_revoked', 'user', str(user['user_id']), {'username': user['username']})
     try:
         await bot.send_message(user['user_id'], '<tg-emoji emoji-id="6208559308666315146">🇸🇻</tg-emoji> Ваш пожизненный доступ отозван администратором. Активные рассылки остановлены.')
     except Exception:
@@ -312,6 +321,7 @@ async def addch_input(m: Message, state: FSMContext):
             return await m.answer('Поддерживаются только каналы, группы и супергруппы.')
         async with db.pool.acquire() as conn:
             await conn.execute('INSERT INTO channels(chat_id,title,username,added_by,active) VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(chat_id) DO UPDATE SET title=EXCLUDED.title, username=EXCLUDED.username, active=TRUE', chat.id, chat.title or str(chat.id), chat.username, m.from_user.id)
+        await db.log_event(m.from_user.id, 'channel_connected', 'channel', str(chat.id), {'title': chat.title or str(chat.id)})
         await state.clear(); await m.answer(f'Канал <b>{html.escape(chat.title or str(chat.id))}</b> подключён.', reply_markup=await main_kb(m.from_user.id))
     except Exception as e:
         log.exception('channel add failed')
@@ -350,6 +360,7 @@ async def channel_off(c: CallbackQuery):
         if not row:
             return await c.answer('Канал уже отключён или не найден', show_alert=True)
         await conn.execute("UPDATE channels SET active=FALSE WHERE chat_id=$1", chat_id)
+    await db.log_event(c.from_user.id, 'channel_deactivated', 'channel', str(chat_id), {'title': row['title']})
     await c.message.answer(f'Канал <b>{html.escape(row["title"])}</b> отключён. Новые публикации в него отправляться не будут.')
     await c.answer('Канал отключён')
 
@@ -401,14 +412,33 @@ async def campaign_days(m: Message, state: FSMContext):
     try: days=int(m.text)
     except: return await m.answer('Введите целое число.')
     if not 1 <= days <= MAX_DAYS: return await m.answer(f'Допустимо от 1 до {MAX_DAYS} дней.')
-    data=await state.get_data(); data['days']=days
-    async with db.pool.acquire() as conn: channels=await conn.fetch('SELECT chat_id,title FROM channels WHERE active=TRUE ORDER BY title')
     await state.update_data(days=days)
-    buttons=[[InlineKeyboardButton(text='📣 Все каналы', callback_data='target:all')]]
-    buttons += [[InlineKeyboardButton(text=('<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> ' if i==0 else '')+r['title'][:45], callback_data=f'target:{r["chat_id"]}')] for i,r in enumerate(channels)]
+    await state.set_state(Flow.campaign_schedule)
+    await m.answer('Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (часовой пояс TIMEZONE).')
+
+
+@dp.message(Flow.campaign_schedule)
+async def campaign_schedule(m: Message, state: FSMContext):
+    if not await guard(m): return
+    raw = (m.text or '').strip().lower()
+    if raw in ('сейчас', 'сразу', 'now'):
+        start_at = datetime.now(timezone.utc)
+    else:
+        try:
+            local_dt = datetime.strptime(raw, '%d.%m.%Y %H:%M').replace(tzinfo=TZ)
+            start_at = local_dt.astimezone(timezone.utc)
+            if start_at <= datetime.now(timezone.utc):
+                return await m.answer('Укажите время в будущем или напишите «сейчас».')
+        except ValueError:
+            return await m.answer('Формат: ДД.ММ.ГГГГ ЧЧ:ММ, например 27.12.2026 18:30. Или «сейчас».')
+    await state.update_data(start_at=start_at.isoformat())
+    async with db.pool.acquire() as conn:
+        channels = await conn.fetch('SELECT chat_id,title FROM channels WHERE active=TRUE ORDER BY title')
+    buttons = [[InlineKeyboardButton(text='📣 Все каналы', callback_data='target:all')]]
+    buttons += [[InlineKeyboardButton(text=r['title'][:45], callback_data=f'target:{r["chat_id"]}')] for r in channels]
     buttons += [[InlineKeyboardButton(text='Отмена', callback_data='target:cancel')]]
     await state.set_state(Flow.campaign_targets)
-    await m.answer('Куда отправлять? Выберите все каналы или конкретный канал:', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await m.answer('Выберите каналы для публикации:', reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 @dp.callback_query(Flow.campaign_targets, F.data.startswith('target:'))
 async def campaign_target(c: CallbackQuery, state: FSMContext):
@@ -429,12 +459,13 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
                 return await c.answer('Этот канал недоступен или отключён', show_alert=True)
             ids=[valid_id]
         if not ids: await c.answer('Нет активных каналов', show_alert=True); return
-        now=datetime.now(timezone.utc); ends=now+timedelta(days=data['days']); interval=max(60,3600//data['repeats'])
+        now=datetime.now(timezone.utc); start_at=datetime.fromisoformat(data.get('start_at') or now.isoformat()); ends=start_at+timedelta(days=data['days']); interval=max(60,3600//data['repeats'])
         cid=await conn.fetchval('''INSERT INTO campaigns(title,source_chat_id,source_message_id,created_by,owner_user_id,status,repeats_per_hour,duration_days,interval_seconds,next_run_at,ends_at)
-          VALUES($1,$2,$3,$4,$4,'active',$5,$6,$7,$8,$9) RETURNING id''',data['title'],data['source_chat_id'],data['source_message_id'],c.from_user.id,data['repeats'],data['days'],interval,now,ends)
+          VALUES($1,$2,$3,$4,$4,'active',$5,$6,$7,$8,$9) RETURNING id''',data['title'],data['source_chat_id'],data['source_message_id'],c.from_user.id,data['repeats'],data['days'],interval,start_at,ends)
         await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
     await state.clear()
-    await c.message.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
+    await db.log_event(c.from_user.id, 'campaign_created', 'campaign', str(cid), {'title': data['title'], 'channels': len(ids), 'repeats_per_hour': data['repeats'], 'duration_days': data['days'], 'start_at': start_at.isoformat()})
+    await c.message.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime('%d.%m.%Y %H:%M')} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
     await c.answer('Кампания создана')
 
 @dp.callback_query(F.data == 'campaigns')

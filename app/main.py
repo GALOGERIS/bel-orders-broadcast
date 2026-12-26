@@ -305,9 +305,22 @@ async def addch_input(m: Message, state: FSMContext):
 @dp.callback_query(F.data == 'channels')
 async def channels(c: CallbackQuery):
     async with db.pool.acquire() as conn: rows = await conn.fetch('SELECT chat_id,title,username FROM channels WHERE active=TRUE ORDER BY title')
-    if not rows: text='Пока нет подключённых каналов.'
-    else: text='<tg-emoji emoji-id="6208637408351625817">🇸🇻</tg-emoji> <b>Подключённые каналы</b>\n'+'\n'.join(f'• {r["title"]} ({"@"+r["username"] if r["username"] else r["chat_id"]})' for r in rows)
-    await c.message.answer(text); await c.answer()
+    if not rows:
+        text = 'Пока нет подключённых каналов.'
+        keyboard = None
+    else:
+        text = '<tg-emoji emoji-id="6208637408351625817">🇸🇻</tg-emoji> <b>Подключённые каналы</b>\n' + '\n'.join(
+            f'• {html.escape(r["title"])} ({html.escape("@"+r["username"] if r["username"] else str(r["chat_id"]))})'
+            for r in rows
+        )
+        keyboard = None
+        if await db.is_admin(c.from_user.id):
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="➖ Отключить " + r["title"][:32], callback_data=f'channeloff:{r["chat_id"]}')]
+                for r in rows
+            ])
+    await c.message.answer(text, reply_markup=keyboard)
+    await c.answer()
 
 @dp.callback_query(F.data == 'newcamp')
 async def newcamp(c: CallbackQuery, state: FSMContext):

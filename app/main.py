@@ -1,4 +1,5 @@
-import asyncio, logging, os, html, secrets, urllib.request, urllib.parse, json, io
+import asyncio, logging, os, html, secrets, urllib.request, urllib.parse, json, io, re
+from PIL import Image, ImageDraw, ImageFont
 from openpyxl import Workbook
 from aiogram.types import BufferedInputFile
 from datetime import datetime, timedelta, timezone
@@ -39,6 +40,8 @@ class Flow(StatesGroup):
     campaign_schedule = State()
     edit_repeats = State()
     edit_days = State()
+    scam_target = State()
+    scam_evidence = State()
 
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
@@ -906,6 +909,186 @@ async def stats(c: CallbackQuery):
         ])
     )
     await c.answer()
+
+
+
+
+# ===================== UTRONIX SCAM BASE =====================
+SCAM_CATEGORIES = ["Оплата без товара/услуги", "Подмена условий сделки", "Фишинг/кража аккаунта", "Другое"]
+
+def scam_card(status: str, target: str, telegram_id: str = "", count: int = 0, categories: str = "") -> bytes:
+    """Create a deterministic local PNG status card; no external image service."""
+    w, h = 1080, 620
+    alert = status == "RECORD"
+    bg = (15, 17, 22)
+    accent = (255, 75, 82) if alert else (75, 220, 150)
+    im = Image.new("RGB", (w, h), bg)
+    dr = ImageDraw.Draw(im)
+    try:
+        regular = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
+        bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 46)
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
+    except Exception:
+        regular = bold = small = ImageFont.load_default()
+    dr.rounded_rectangle((24, 24, w-24, h-24), radius=34, outline=accent, width=4)
+    dr.text((64, 58), "UTRONIX", font=bold, fill=(245, 247, 250))
+    dr.text((64, 116), "SCAM BASE  /  ПРОВЕРКА АККАУНТА", font=small, fill=(160, 170, 182))
+    dr.line((64, 164, w-64, 164), fill=(55, 62, 72), width=2)
+    title = "ЕСТЬ ЗАПИСЬ В БАЗЕ" if alert else "ЗАПИСЕЙ НЕ НАЙДЕНО"
+    dr.text((64, 204), title, font=bold, fill=accent)
+    dr.text((64, 292), "Профиль: " + (target[:48] or "не указан"), font=regular, fill=(240, 242, 245))
+    if telegram_id:
+        dr.text((64, 346), "Telegram ID: " + telegram_id[:32], font=small, fill=(190, 198, 208))
+    if alert:
+        dr.text((64, 402), f"Одобренных записей: {count}", font=regular, fill=(240, 242, 245))
+        dr.text((64, 450), "Категории: " + (categories[:65] or "не указаны"), font=small, fill=(205, 210, 218))
+    else:
+        dr.text((64, 402), "В проверенной базе совпадений нет.", font=regular, fill=(205, 215, 220))
+    dr.line((64, 520, w-64, 520), fill=(55, 62, 72), width=2)
+    dr.text((64, 542), "Результат поиска в базе, не гарантия безопасности сделки.", font=small, fill=(150, 160, 172))
+    out = io.BytesIO()
+    im.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+def parse_scam_target(raw: str):
+    value = (raw or "").strip()
+    value = re.sub(r"^https?://", "", value, flags=re.I).rstrip("/")
+    value = re.sub(r"^(www\\.)?t\\.me/", "", value, flags=re.I)
+    if value.startswith("@"):
+        value = value[1:]
+    if value.isdigit():
+        return ("id", int(value), str(value))
+    if re.fullmatch(r"[A-Za-z0-9_]{5,32}", value):
+        return ("username", value.lower(), "@" + value)
+    return None
+
+@dp.message(Command("scam"))
+async def scam_command(m: Message, state: FSMContext):
+    if not await guard(m): return
+    parts = (m.text or "").split(maxsplit=1)
+    if len(parts) == 2:
+        await scam_lookup(m, parts[1])
+    else:
+        await m.answer("Проверить аккаунт: /scam @username, /scam 123456789 или /scam https://t.me/username")
+
+async def scam_lookup(m: Message, raw: str):
+    parsed = parse_scam_target(raw)
+    if not parsed:
+        return await m.answer("Не удалось распознать профиль. Отправьте @username, Telegram ID или ссылку t.me.")
+    kind, value, label = parsed
+    async with db.pool.acquire() as conn:
+        if kind == "id":
+            rows = await conn.fetch("SELECT target_username,target_id,category,created_at FROM scam_records WHERE target_id=$1 ORDER BY created_at DESC", value)
+            identity = await conn.fetchrow("SELECT username FROM users WHERE user_id=$1", value)
+        else:
+            rows = await conn.fetch("SELECT target_username,target_id,category,created_at FROM scam_records WHERE lower(target_username)=$1 ORDER BY created_at DESC", value)
+            identity = None
+    target = label if kind == "username" else ((("@"+identity["username"]) if identity and identity["username"] else label))
+    if rows:
+        cats = ", ".join(dict.fromkeys(r["category"] for r in rows if r["category"]))
+        card = scam_card("RECORD", target, str(value) if kind == "id" else (str(rows[0]["target_id"] or "")), len(rows), cats)
+        await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"),
+            caption=f"🔴 <b>В базе есть проверенная запись</b>\nПрофиль: {html.escape(target)}\nОдобренных записей: <b>{len(rows)}</b>\nКатегории: {html.escape(cats or '—')}\n\nЭто сведения из базы UTRONIX SCAM BASE, а не юридическое заключение.")
+    else:
+        card = scam_card("CLEAN", target, str(value) if kind == "id" else "")
+        await m.answer_photo(BufferedInputFile(card, filename="utronix-scam-check.png"),
+            caption=f"🟢 <b>Совпадений не найдено</b>\nПрофиль: {html.escape(target)}\n\nЭто означает только отсутствие одобренных записей в нашей базе, а не гарантию безопасности.")
+
+@dp.message(Command("report"))
+async def scam_report_start(m: Message, state: FSMContext):
+    if not await guard(m): return
+    await state.clear()
+    await state.set_state(Flow.scam_target)
+    await m.answer("🛡 <b>Новая жалоба в UTRONIX SCAM BASE</b>\nОтправьте @username, Telegram ID или ссылку на профиль.")
+
+@dp.message(Flow.scam_target)
+async def scam_target_input(m: Message, state: FSMContext):
+    parsed = parse_scam_target(m.text or "")
+    if not parsed:
+        return await m.answer("Не распознал профиль. Нужны @username, Telegram ID или ссылка t.me.")
+    kind, value, label = parsed
+    await state.update_data(scam_kind=kind, scam_value=value, scam_label=label)
+    await state.set_state(Flow.scam_evidence)
+    await m.answer("Теперь приложите доказательство: фото, документ или ссылку на материалы. Без доказательства отправить жалобу нельзя. Можно отправить файл/фото с подписью-ссылкой.")
+
+@dp.message(Flow.scam_evidence)
+async def scam_evidence_input(m: Message, state: FSMContext):
+    evidence = None
+    evidence_type = None
+    if m.photo:
+        evidence, evidence_type = m.photo[-1].file_id, "photo"
+    elif m.document:
+        evidence, evidence_type = m.document.file_id, "document"
+    elif m.text and re.search(r"https?://\\S+", m.text):
+        evidence, evidence_type = m.text.strip()[:2000], "link"
+    if not evidence:
+        return await m.answer("Нужно доказательство: отправьте фото, документ или сообщение со ссылкой https://…")
+    data = await state.get_data()
+    async with db.pool.acquire() as conn:
+        rid = await conn.fetchval(
+            """INSERT INTO scam_reports(reporter_id,target_username,target_id,evidence,evidence_type,status)
+               VALUES($1,$2,$3,$4,$5,'pending') RETURNING id""",
+            m.from_user.id, data["scam_value"] if data["scam_kind"] == "username" else None,
+            data["scam_value"] if data["scam_kind"] == "id" else None, evidence, evidence_type
+        )
+    await state.clear()
+    await db.log_event(m.from_user.id, "scam_report_submitted", "scam_report", str(rid), {"target": data["scam_label"], "evidence_type": evidence_type})
+    await m.answer(f"✅ Жалоба <b>#{rid}</b> отправлена на модерацию. До проверки администратора она не отображается в поиске.")
+    admins = await db.admin_ids()
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Одобрить", callback_data=f"scamapprove:{rid}"),
+        InlineKeyboardButton(text="❌ Отклонить", callback_data=f"scamreject:{rid}")
+    ]])
+    target_desc = html.escape(data["scam_label"])
+    for admin_id in admins:
+        try:
+            await bot.send_message(admin_id, f"🛡 <b>Новая жалоба #{rid}</b>\nЦель: {target_desc}\nОтправитель ID: <code>{m.from_user.id}</code>\nТип доказательства: {evidence_type}", reply_markup=keyboard)
+            if evidence_type in ("photo", "document"):
+                await bot.send_document(admin_id, evidence) if evidence_type == "document" else await bot.send_photo(admin_id, evidence)
+            else:
+                await bot.send_message(admin_id, html.escape(evidence))
+        except Exception:
+            log.exception("Could not notify admin %s about scam report %s", admin_id, rid)
+
+@dp.callback_query(F.data.startswith("scamapprove:"))
+async def scam_approve(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id):
+        return await c.answer("Только администратор", show_alert=True)
+    rid = int(c.data.split(":",1)[1])
+    async with db.pool.acquire() as conn:
+        async with conn.transaction():
+            report = await conn.fetchrow("SELECT * FROM scam_reports WHERE id=$1 FOR UPDATE", rid)
+            if not report or report["status"] != "pending":
+                return await c.answer("Жалоба уже обработана или не найдена", show_alert=True)
+            await conn.execute("UPDATE scam_reports SET status='approved',reviewed_by=$2,reviewed_at=now() WHERE id=$1", rid, c.from_user.id)
+            await conn.execute(
+                """INSERT INTO scam_records(target_username,target_id,category,source_report_id)
+                   VALUES($1,$2,$3,$4) ON CONFLICT(source_report_id) DO NOTHING""",
+                report["target_username"], report["target_id"], "Проверенная жалоба", rid
+            )
+    await db.log_event(c.from_user.id, "scam_report_approved", "scam_report", str(rid))
+    await c.message.edit_reply_markup(reply_markup=None)
+    await c.answer("Запись одобрена")
+    await c.message.answer(f"✅ Жалоба #{rid} одобрена и добавлена в поиск.")
+
+@dp.callback_query(F.data.startswith("scamreject:"))
+async def scam_reject(c: CallbackQuery):
+    if not await db.is_admin(c.from_user.id):
+        return await c.answer("Только администратор", show_alert=True)
+    rid = int(c.data.split(":",1)[1])
+    async with db.pool.acquire() as conn:
+        result = await conn.execute("UPDATE scam_reports SET status='rejected',reviewed_by=$2,reviewed_at=now() WHERE id=$1 AND status='pending'", rid, c.from_user.id)
+    if not result.endswith("1"):
+        return await c.answer("Жалоба уже обработана или не найдена", show_alert=True)
+    await db.log_event(c.from_user.id, "scam_report_rejected", "scam_report", str(rid))
+    await c.message.edit_reply_markup(reply_markup=None)
+    await c.answer("Отклонено")
+    await c.message.answer(f"❌ Жалоба #{rid} отклонена. В поиске она не появится.")
+
+@dp.message(F.text.regexp(r"^@?[A-Za-z0-9_]{5,32}$"))
+async def scam_plain_username(m: Message):
+    # Convenience lookup only when no other FSM flow is active.
+    await scam_lookup(m, m.text)
 
 
 @dp.message(F.text.in_({

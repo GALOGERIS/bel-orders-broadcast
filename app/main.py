@@ -466,7 +466,7 @@ async def campaign_target(c: CallbackQuery, state: FSMContext):
         await conn.executemany('INSERT INTO campaign_channels(campaign_id,chat_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[(cid,x) for x in ids])
     await state.clear()
     await db.log_event(c.from_user.id, 'campaign_created', 'campaign', str(cid), {'title': data['title'], 'channels': len(ids), 'repeats_per_hour': data['repeats'], 'duration_days': data['days'], 'start_at': start_at.isoformat()})
-    await c.message.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime('%d.%m.%Y %H:%M')} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
+    await c.message.answer(f'<tg-emoji emoji-id="6208765273822995291">🇸🇻</tg-emoji> Кампания <b>#{cid} {html.escape(data["title"])}</b> запущена.\nКаналов: {len(ids)}\nПовторений в час: {data["repeats"]}\nСрок: {data["days"]} дн.\nСтарт: {start_at.astimezone(TZ).strftime("%d.%m.%Y %H:%M")} ({TZ.key})\nИнтервал: примерно {interval//60} мин.', reply_markup=await main_kb(c.from_user.id))
     await c.answer('Кампания создана')
 
 @dp.callback_query(F.data == 'campaigns')

@@ -1301,7 +1301,7 @@ async def scam_admin_add_record(m: Message):
         evidence,evidence_type=m.photo[-1].file_id,"photo"
     elif m.document:
         evidence,evidence_type=m.document.file_id,"document"
-    elif re.search(r"https?://\\S+",details):
+    elif re.search(r"https?://\S+",details):
         evidence,evidence_type=details,"link"
     elif details:
         evidence,evidence_type=details,"text"
@@ -1720,10 +1720,10 @@ async def scam_new_members_monitor(m: Message):
         similarity="точное совпадение username" if username==known else f"похожий username ({round(ratio*100)}%)"
         try:
             await m.answer(
-                "⚠️ <b>UTRONIX SCAM BASE — возможное совпадение</b>\\n"
-                f"Новый участник: {member_link} (@{html.escape(username)})\\n"
-                f"Профиль в базе: <code>@{html.escape(known)}</code> · запись #{record_id}\\n"
-                f"Причина: {similarity}. Это сигнал для ручной проверки, а не подтверждение, что аккаунты принадлежат одному человеку.\\n"
+                "⚠️ <b>UTRONIX SCAM BASE — возможное совпадение</b>\n"
+                f"Новый участник: {member_link} (@{html.escape(username)})\n"
+                f"Профиль в базе: <code>@{html.escape(known)}</code> · запись #{record_id}\n"
+                f"Причина: {similarity}. Это сигнал для ручной проверки, а не подтверждение, что аккаунты принадлежат одному человеку.\n"
                 f"{mentions}",disable_web_page_preview=True)
         except Exception:
             log.exception("Could not post SCAM BASE group alert in chat %s",m.chat.id)

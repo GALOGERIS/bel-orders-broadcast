@@ -406,7 +406,7 @@ def register_moderation(dp, bot, db):
                 await bot.restrict_chat_member(m.chat.id, target_id,
                     permissions=ChatPermissions(can_send_messages=False), until_date=until)
                 duration_label = "1 час (по умолчанию)" if not has_explicit_duration else (remaining[0])
-                result = "<tg-emoji emoji-id=\\\"5375410054960795477\\\">🔉</tg-emoji> Мут на " + duration_label + ", до " + until.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК")
+                result = '<tg-emoji emoji-id="5375410054960795477">🔉</tg-emoji> Мут на ' + duration_label + ", до " + until.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК")
             elif command == "размут":
                 await bot.restrict_chat_member(m.chat.id, target_id, permissions=ChatPermissions(
                     can_send_messages=True, can_send_audios=True, can_send_documents=True,

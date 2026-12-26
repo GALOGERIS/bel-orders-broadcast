@@ -1162,7 +1162,8 @@ async def scam_lookup(m: Message, raw: str):
     profile_name = (identity["first_name"] if identity and identity["first_name"] else "")
     known_target_id = (str(value) if kind == "id" else
                        str(rows[0]["target_id"]) if rows and rows[0]["target_id"] else
-                       str(identity["user_id"]) if identity and identity["user_id"] else "")
+                       str(identity["user_id"]) if identity and identity["user_id"] else
+                       str(avatar_user_id) if avatar_user_id else "")
     if rows:
         cats = ", ".join(dict.fromkeys(r["category"] for r in rows if r["category"]))
         latest = rows[0]

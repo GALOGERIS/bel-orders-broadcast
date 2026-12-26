@@ -44,7 +44,18 @@ async def _resolve_target(message: Message, args: list[str], db):
             SELECT user_id, username, 1 AS priority FROM chat_seen_members WHERE lower(username)=$1
             UNION ALL SELECT user_id, username, 2 AS priority FROM users WHERE lower(username)=$1
         ) q ORDER BY priority LIMIT 1""", username)
-    return (int(row["user_id"]), row["username"], args[1:]) if row else (None, None, args[1:])
+    if row:
+        return int(row["user_id"]), row["username"], args[1:]
+    # Bot API cannot resolve arbitrary usernames. Use the explicitly authorized
+    # MTProto user session when configured; never infer or guess a numeric ID.
+    try:
+        from .mtproto import resolve_username
+        resolved = await resolve_username(username)
+        if resolved:
+            return resolved["id"], resolved.get("username") or username, args[1:]
+    except Exception:
+        log.exception("MTProto username resolution failed for @%s", username)
+    return None, None, args[1:]
 
 
 async def _log(db, actor, action, chat_id, target, reason="", extra=None):

@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS scam_reports (
   id BIGSERIAL PRIMARY KEY, reporter_id BIGINT NOT NULL,
   target_username TEXT, target_id BIGINT, evidence TEXT NOT NULL,
   evidence_type TEXT NOT NULL CHECK(evidence_type IN ('photo','document','link')),
+  category TEXT NOT NULL DEFAULT 'Другое',
   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
   reviewed_by BIGINT, reviewed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK(target_username IS NOT NULL OR target_id IS NOT NULL)
@@ -86,6 +87,7 @@ async def init(dsn: str):
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS access_granted BOOLEAN NOT NULL DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS granted_at TIMESTAMPTZ")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()")
+        await c.execute("ALTER TABLE scam_reports ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Другое'")
         await c.execute("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS owner_user_id BIGINT")
         await c.execute("UPDATE campaigns SET owner_user_id=created_by WHERE owner_user_id IS NULL")
         await c.execute("CREATE INDEX IF NOT EXISTS campaigns_owner_idx ON campaigns(owner_user_id, id DESC)")

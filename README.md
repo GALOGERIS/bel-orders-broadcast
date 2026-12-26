@@ -15,6 +15,15 @@ UTRONIX PULSE is a Telegram publishing platform with recurring campaigns, channe
 - Admins can deactivate connected channels from the channel list and view platform-wide user, payment, campaign, and delivery statistics.
 - Failed/forbidden channel deliveries are logged; channels the bot can no longer post to are disabled automatically.
 - PostgreSQL persistence and Docker Compose deployment. New templates and audit records are added through non-destructive schema migrations.
+- Deal tracking between two registered Telegram users: bilateral confirmation, progress, delivery, completion, dispute escalation, and administrator dispute resolution. Deal records and event history are stored in PostgreSQL.
+
+## Deal tracking
+- Open `🤝 Сделки` in the bot or send `/deal` to create a deal. Enter the seller's registered @username or Telegram ID, the agreed amount/currency label, and a description of the terms.
+- Both buyer and seller must confirm the terms. Either party can reject before confirmation is complete.
+- After agreement, either party can mark the deal as in progress; the seller marks delivery and the buyer confirms completion. Either party can open a dispute while work is in progress or awaiting completion.
+- Administrators can review open disputes with `/dealadmin` and record a resolution. All status changes are stored in the deal event history.
+- This module records agreements and confirmations only. It does not receive, hold, release, or refund money; a displayed amount is not proof of payment. TON escrow/payment verification is not implemented.
+
 
 ## Important Telegram constraints
 - The bot must be an administrator in each channel and have permission to post messages.

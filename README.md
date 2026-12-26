@@ -17,13 +17,15 @@ UTRONIX PULSE is a Telegram publishing platform with recurring campaigns, channe
 - PostgreSQL persistence and Docker Compose deployment. New templates and audit records are added through non-destructive schema migrations.
 - Deal tracking between two registered Telegram users: bilateral confirmation, progress, delivery, completion, dispute escalation, and administrator dispute resolution. Deal records and event history are stored in PostgreSQL.
 
-## Deal tracking
-- Open `🤝 Сделки` in the bot or send `/deal` to create a deal. Enter the seller's registered @username or Telegram ID, the agreed amount/currency label, and a description of the terms.
-- Both buyer and seller must confirm the terms. Either party can reject before confirmation is complete.
-- After agreement, either party can mark the deal as in progress; the seller marks delivery and the buyer confirms completion. Either party can open a dispute while work is in progress or awaiting completion.
-- Administrators can review open disputes with `/dealadmin` and record a resolution. All status changes are stored in the deal event history.
-- This module records agreements and confirmations only. It does not receive, hold, release, or refund money; a displayed amount is not proof of payment. TON escrow/payment verification is not implemented.
-
+## TON deal workflow
+- Start a deal with the text command `сделка @username` (or `/deal @username`). The creator is the buyer/payer; the mentioned user is the seller.
+- The deal is exclusively for TON. Both participants confirm the terms before a unique payment comment and Tonkeeper invoice are generated.
+- The buyer sends the exact TON amount to the configured `TON_WALLET`. The background watcher checks destination, exact nanoTON amount, unique comment, and transaction hash against Toncenter data. Only a verified incoming transaction changes the deal to `secured`.
+- The deal card shows gross amount, commission percentage/amount, and seller net. Administrators configure the commission with `/dealcommission 3` (0–20%). The percentage is locked into each deal when it is created.
+- After payment, the seller marks delivery and the buyer confirms receipt. The deal then enters `completed_pending_payout`; the commission and seller net are recorded and administrators are notified.
+- Important custody limitation: incoming funds are received by the configured admin wallet. The bot currently verifies deposits and calculates the commission, but does not sign outgoing TON transfers or automatically pay the seller. A public wallet address is not enough to send funds; secure outgoing settlement requires a dedicated signing wallet and private key/seed stored only on the VPS. Until that is configured and implemented, payouts must not be represented as sent.
+- Sellers can save their payout address with `/dealwallet UQ...`; administrators can inspect disputes and pending payouts with `/dealadmin`.
+- Deal status cards are edited in place for each participant; if Telegram no longer permits editing, the old bot message is deleted and replaced.
 
 ## Important Telegram constraints
 - The bot must be an administrator in each channel and have permission to post messages.

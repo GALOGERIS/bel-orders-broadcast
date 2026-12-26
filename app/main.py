@@ -22,7 +22,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 log = logging.getLogger('utronix-pulse')
 TOKEN = os.environ['BOT_TOKEN']
-TZ = ZoneInfo(os.getenv('TIMEZONE', 'Europe/Berlin'))
+TZ = ZoneInfo('Europe/Moscow')
 SEND_DELAY = float(os.getenv('SEND_DELAY_SECONDS', '1.2'))
 MAX_REPEATS = int(os.getenv('MAX_REPEATS_PER_HOUR', '12'))
 MAX_DAYS = int(os.getenv('MAX_CAMPAIGN_DAYS', '365'))
@@ -453,7 +453,7 @@ async def campaign_days(m: Message, state: FSMContext):
     if not 1 <= days <= MAX_DAYS: return await m.answer(f'Допустимо от 1 до {MAX_DAYS} дней.')
     await state.update_data(days=days)
     await state.set_state(Flow.campaign_schedule)
-    await m.answer('Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (часовой пояс TIMEZONE).')
+    await m.answer('Когда начать рассылку? Напишите «сейчас» или дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ (московское время (МСК, UTC+3)).')
 
 
 @dp.message(Flow.campaign_schedule)
@@ -547,7 +547,7 @@ async def campaigns(c: CallbackQuery):
     }
 
     def fmt_dt(value):
-        return value.strftime('%d.%m.%Y %H:%M UTC') if value else '—'
+        return value.astimezone(TZ).strftime('%d.%m.%Y %H:%M МСК') if value else '—'
 
     for r in rows:
         channels = r['channel_titles'] or []
@@ -777,7 +777,7 @@ async def export_xlsx(c: CallbackQuery):
     wb = Workbook()
     ws = wb.active
     ws.title = 'Рассылки'
-    ws.append(['ID', 'Название', 'Статус', 'Владелец', 'Частота/час', 'Срок, дни', 'Создана UTC', 'Следующий запуск UTC', 'Окончание UTC', 'Успешно', 'Ошибки'])
+    ws.append(['ID', 'Название', 'Статус', 'Владелец', 'Частота/час', 'Срок, дни', 'Создана (МСК)', 'Следующий запуск (МСК)', 'Окончание (МСК)', 'Успешно', 'Ошибки'])
     for row in rows:
         owner = ('@' + row['username']) if row['username'] else (row['first_name'] or str(row['owner_user_id']))
         ws.append([row['id'], row['title'], row['status'], owner, row['repeats_per_hour'], row['duration_days'],

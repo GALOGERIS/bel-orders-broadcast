@@ -203,20 +203,75 @@ def register_moderation(dp, bot, db):
     async def commands(m: Message):
         if not m.from_user:
             return
-        match = re.match(r"^(бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
+        match = re.match(r"^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(?:\s+(.*))?$",
                          (m.text or "").strip(), re.I | re.S)
         if not match:
             return
         command = match.group(1).lower()
         args = (match.group(2) or "").split()
         global_cmd = command in ("глобан", "снять глобан")
+        if command == "админ":
+            if m.chat.type != "private":
+                return await m.reply("Управление рангами доступно только в личном чате с ботом.")
+            if len(args) < 1:
+                return await m.reply("Команды: Админ список | Админ добавить @username ранг | Админ снять @username")
+            actor_rank = await db.admin_rank(m.from_user.id)
+            if args[0].lower() == "список":
+                if not actor_rank:
+                    return await m.reply("⛔ Нет доступа.")
+                rows = await db.list_admin_roles()
+                lines = ["<b>Команда UTRONIX</b>"]
+                for row in rows:
+                    name = ("@" + row["username"]) if row["username"] else (row["first_name"] or str(row["user_id"]))
+                    lines.append(f"• <b>{db.ADMIN_RANK_LABELS[row['rank']]}</b> — {html.escape(name)} (<code>{row['user_id']}</code>)")
+                return await m.reply("\\n".join(lines) if len(lines) > 1 else "Список администраторов пуст.")
+            if args[0].lower() == "добавить":
+                if len(args) < 3:
+                    return await m.reply("Формат: Админ добавить @username ранг\\nРанги: заместитель, старший, администратор, модератор.")
+                if not actor_rank:
+                    return await m.reply("⛔ Управлять администраторами может только владелец, заместитель или старший администратор.")
+                target_id, username, remaining = await _resolve_target(m, args[1:], db)
+                if not target_id:
+                    return await m.reply("Не удалось определить ID. Укажите @username, Telegram ID или ответьте на сообщение.")
+                aliases = {"владелец":"owner","заместитель":"deputy","зам":"deputy","старший":"senior","старший_администратор":"senior","администратор":"admin","админ":"admin","модератор":"moderator","модер":"moderator"}
+                rank = aliases.get(args[2].lower())
+                if not rank:
+                    return await m.reply("Неизвестный ранг. Доступны: заместитель, старший, администратор, модератор.")
+                if rank == "owner":
+                    return await m.reply("⛔ Назначить владельца можно только вручную в базе. Защита от передачи владения.")
+                if db.ADMIN_RANKS[rank] >= db.ADMIN_RANKS[actor_rank]:
+                    return await m.reply("⛔ Нельзя назначить ранг равный или выше собственного.")
+                current = await db.admin_rank(target_id)
+                if current == "owner":
+                    return await m.reply("⛔ Владельца нельзя изменить.")
+                await db.set_admin_role(target_id, rank, m.from_user.id)
+                await db.register_user(target_id, username, "")
+                await db.log_event(m.from_user.id,"admin_role_assigned","admin",str(target_id),{"rank":rank})
+                return await m.reply(f"✅ Пользователь <code>{target_id}</code> добавлен: <b>{db.ADMIN_RANK_LABELS[rank]}</b>. Доступ сразу открыт к модерации групп и SCAM BASE.")
+            if args[0].lower() == "снять":
+                if len(args) < 2:
+                    return await m.reply("Формат: Админ снять @username")
+                if not actor_rank:
+                    return await m.reply("⛔ Нет доступа.")
+                target_id, username, _ = await _resolve_target(m, args[1:], db)
+                if not target_id:
+                    return await m.reply("Не удалось определить пользователя.")
+                target_rank = await db.admin_rank(target_id)
+                if not target_rank:
+                    return await m.reply("Этот пользователь не является администратором.")
+                if target_rank == "owner" or db.ADMIN_RANKS[actor_rank] <= db.ADMIN_RANKS[target_rank]:
+                    return await m.reply("⛔ Нельзя снять администратора с равным или более высоким рангом.")
+                await db.remove_admin_role(target_id)
+                await db.log_event(m.from_user.id,"admin_role_removed","admin",str(target_id),{"old_rank":target_rank})
+                return await m.reply(f"✅ Права администратора сняты с <code>{target_id}</code> во всех разделах.")
+            return await m.reply("Неизвестная команда. Используйте: Админ список / добавить / снять.")
         if m.chat.type not in ("group", "supergroup") and not global_cmd:
             return
         if global_cmd:
             if not await db.is_admin(m.from_user.id):
-                return await m.reply("⛔ Глобальная модерация доступна только главным администраторам UTRONIX.")
-        elif not await _is_chat_admin(bot, m.chat.id, m.from_user.id):
-            return await m.reply("⛔ Команда доступна только администраторам этой группы.")
+                return await m.reply("⛔ Глобальная модерация доступна владельцу, заместителю и старшему администратору.")
+        elif not (await _is_chat_admin(bot, m.chat.id, m.from_user.id) or await db.has_admin_role(m.from_user.id)):
+            return await m.reply("⛔ Команда доступна администраторам этой группы и команде UTRONIX.")
 
         if command == "модерация":
             if not args or args[0].lower() not in ("включить", "выключить"):
@@ -371,5 +426,5 @@ def register_moderation(dp, bot, db):
     dp.callback_query.register(captcha_callback_router, F.data.startswith("modcaptcha:"))
     dp.message.outer_middleware(automod_middleware)
     dp.message.register(commands, F.text.regexp(
-        r"(?i)^(бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
+        r"(?i)^(админ|бан|разбан|мут|размут|кик|варн|снять варн|глобан|снять глобан|модерация|антиссылки|антифлуд|капча)(\s+.*)?$"))
     return new_member

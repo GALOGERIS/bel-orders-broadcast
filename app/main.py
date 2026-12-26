@@ -371,27 +371,27 @@ async def campaigns(c: CallbackQuery):
 
     for r in rows:
         channels = r['channel_titles'] or []
-        channels_text = '\\n'.join(f'  • {html.escape(name)}' for name in channels) if channels else '  • Каналы не указаны'
+        channels_text = '\n'.join(f'  • {html.escape(name)}' for name in channels) if channels else '  • Каналы не указаны'
         interval_minutes = max(1, round(r['interval_seconds'] / 60))
         owner_line = ''
         if admin:
             owner_name = ('@' + r['owner_username']) if r['owner_username'] else (r['owner_first_name'] or str(r['owner_user_id']))
-            owner_line = f'\\nВладелец: {html.escape(owner_name)}'
+            owner_line = f'\nВладелец: {html.escape(owner_name)}'
         text = (
-            f'<b>📣 Рассылка #{r["id"]} — {html.escape(r["title"])}</b>\\n'
+            f'<b>📣 Рассылка #{r["id"]} — {html.escape(r["title"])}</b>\n'
             f'Статус: {status_labels.get(r["status"], html.escape(r["status"]))}'
-            f'{owner_line}\\n\\n'
-            f'<b>Расписание</b>\\n'
-            f'• Частота: {r["repeats_per_hour"]} раз/час\\n'
-            f'• Интервал: примерно {interval_minutes} мин.\\n'
-            f'• Продолжительность: {r["duration_days"]} дн.\\n'
-            f'• Создана: {fmt_dt(r["created_at"])}\\n'
-            f'• Завершение по сроку: {fmt_dt(r["ends_at"])}\\n'
-            f'• Следующая публикация: {fmt_dt(r["next_run_at"])}\\n'
-            f'• Последний запуск: {fmt_dt(r["last_run_at"])}\\n\\n'
-            f'<b>Каналы ({r["channel_count"]})</b>\\n{channels_text}\\n\\n'
-            f'<b>Результаты</b>\\n'
-            f'• Успешно отправлено: {r["sent_count"]}\\n'
+            f'{owner_line}\n\n'
+            f'<b>Расписание</b>\n'
+            f'• Частота: {r["repeats_per_hour"]} раз/час\n'
+            f'• Интервал: примерно {interval_minutes} мин.\n'
+            f'• Продолжительность: {r["duration_days"]} дн.\n'
+            f'• Создана: {fmt_dt(r["created_at"])}\n'
+            f'• Завершение по сроку: {fmt_dt(r["ends_at"])}\n'
+            f'• Следующая публикация: {fmt_dt(r["next_run_at"])}\n'
+            f'• Последний запуск: {fmt_dt(r["last_run_at"])}\n\n'
+            f'<b>Каналы ({r["channel_count"]})</b>\n{channels_text}\n\n'
+            f'<b>Результаты</b>\n'
+            f'• Успешно отправлено: {r["sent_count"]}\n'
             f'• Ошибок отправки: {r["failed_count"]}'
         )
         kb = InlineKeyboardMarkup(inline_keyboard=[[
